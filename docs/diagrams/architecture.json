@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "GM Platform 아키텍처",
+    "subtitle": "client/와 MCP 서버(dev/pc)는 서로 독립된 입구 — 둘 다 server/를 호출하는 쪽",
+    "output": "docs/diagrams/architecture.html",
+    "quality_profile": "showcase",
+    "locale": "ko",
+    "repository": {
+      "url": "https://github.com/trisakion0500/gm_platform.git",
+      "revision": "0a6ddd196a3fc5ae004f6faae6c1be289655feb0"
+    }
+  },
+  "components": [
+    { "id": "client", "type": "frontend", "label": "client/", "sublabel": "React + Vite (브라우저)", "pos": [40, 40], "size": [160, 60], "sources": [{ "path": "client/src/main.tsx", "line": 1, "end_line": 4 }, { "path": "client/src/api/axios.ts", "line": 5, "end_line": 7 }] },
+    { "id": "claude_code", "type": "external", "label": "Claude Code 콘솔", "sublabel": "CLI", "pos": [40, 179], "size": [160, 60] },
+    { "id": "claude_desktop", "type": "external", "label": "Claude 데스크탑 앱", "sublabel": "Windows", "pos": [40, 369], "size": [160, 60] },
+
+    { "id": "mcp_dev", "type": "backend", "label": "mcp_server_dev", "sublabel": "tool 13개", "tag": "실행/승인 10 + RAG검색 3", "pos": [280, 170], "size": [180, 78], "sources": [{ "path": "mcp_server_dev/src/index.ts", "line": 83, "end_line": 84 }, { "path": "mcp_server_dev/src/gmClient.ts", "line": 6 }] },
+    { "id": "mcp_pc", "type": "backend", "label": "mcp_server_pc", "sublabel": "tool 33개", "tag": "mcp_server_dev 13 + admin CRUD 20", "pos": [280, 360], "size": [180, 78], "sources": [{ "path": "mcp_server_pc/src/index.ts", "line": 132, "end_line": 133 }, { "path": "mcp_server_pc/src/gmClient.ts", "line": 6 }] },
+
+    { "id": "server", "type": "backend", "label": "GM Platform server/", "sublabel": "Express :3000", "pos": [580, 160], "size": [200, 100], "sources": [{ "path": "server/src/app.ts", "line": 17 }, { "path": "server/src/app.ts", "line": 82 }] },
+
+    { "id": "redis", "type": "database", "label": "Redis", "sublabel": "세션캐시 · 로그인리미터 · 참조캐시", "tag": "REDIS_ENABLED 폴백", "pos": [590, 22], "size": [180, 78], "sources": [{ "path": "server/src/config/redis.ts", "line": 9, "end_line": 16 }] },
+    { "id": "mysql_main", "type": "database", "label": "MySQL", "sublabel": "gm_platform (메인 DB)", "pos": [590, 320], "size": [180, 60], "sources": [{ "path": "server/src/config/db.ts", "line": 7, "end_line": 20 }] },
+    { "id": "mysql_log", "type": "database", "label": "MySQL", "sublabel": "gm_platform_log (감사로그)", "tag": "물리적으로 분리된 DB, 별도 pool", "pos": [590, 420], "size": [180, 78], "sources": [{ "path": "server/src/config/db.ts", "line": 26, "end_line": 38 }] },
+
+    { "id": "rag_server", "type": "backend", "label": "rag_server", "sublabel": "문서/API정의/감사로그 검색", "pos": [900, 175], "size": [180, 70], "sources": [{ "path": "rag_server/src/app.ts", "line": 13 }, { "path": "rag_server/src/app.ts", "line": 26 }] },
+    { "id": "qdrant", "type": "database", "label": "Qdrant", "sublabel": "벡터 DB", "pos": [1150, 180], "size": [150, 60], "sources": [{ "path": "rag_server/src/config/qdrant.ts", "line": 7, "end_line": 11 }] },
+    { "id": "test_game_server", "type": "external", "label": "test_game_server", "sublabel": "외부 게임서버", "pos": [900, 320], "size": [180, 60], "sources": [{ "path": "test_game_server/src/app.ts", "line": 19 }, { "path": "test_game_server/src/middleware/apiKeyAuth.ts", "line": 33 }] }
+  ],
+  "boundaries": [
+    { "kind": "region", "label": "stdio MCP 서버 — AI 클라이언트 전용 입구", "wraps": ["mcp_dev", "mcp_pc"] }
+  ],
+  "connections": [
+    { "id": "client-to-server", "from": "client", "to": "server", "label": "REST", "variant": "emphasis", "fromSide": "right", "toSide": "left" },
+    { "id": "code-to-dev", "from": "claude_code", "to": "mcp_dev", "label": "stdio", "fromSide": "right", "toSide": "left" },
+    { "id": "desktop-to-pc", "from": "claude_desktop", "to": "mcp_pc", "label": "stdio", "fromSide": "right", "toSide": "left" },
+    { "id": "dev-to-server", "from": "mcp_dev", "to": "server", "label": "REST", "fromSide": "right", "toSide": "left" },
+    { "id": "pc-to-server", "from": "mcp_pc", "to": "server", "label": "REST", "fromSide": "right", "toSide": "left" },
+
+    { "id": "server-to-redis", "from": "server", "to": "redis", "label": "GET/SET", "fromSide": "top", "toSide": "bottom" },
+    { "id": "server-to-mysql-main", "from": "server", "to": "mysql_main", "label": "SP 호출", "fromSide": "bottom", "toSide": "top" },
+    { "id": "server-to-mysql-log", "from": "server", "to": "mysql_log", "label": "SP 호출(별도 pool)", "fromSide": "bottom", "toSide": "right", "via": [[680, 305], [800, 305], [800, 459]] },
+
+    { "id": "server-to-rag", "from": "server", "to": "rag_server", "label": "프록시 HTTP", "variant": "emphasis", "fromSide": "right", "toSide": "left" },
+    { "id": "rag-to-server-pull", "from": "rag_server", "to": "server", "label": "백필 GET /internal/*", "variant": "dashed", "fromSide": "top", "toSide": "top", "via": [[990, 110], [680, 110]] },
+    { "id": "rag-to-qdrant", "from": "rag_server", "to": "qdrant", "label": "벡터 검색", "fromSide": "right", "toSide": "left" },
+    { "id": "server-to-game", "from": "server", "to": "test_game_server", "label": "X-API-Key HTTP", "variant": "security", "fromSide": "bottom", "toSide": "top", "via": [[680, 275], [990, 275]] }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "독립된 입구", "items": ["client/(브라우저)와 mcp_server_dev/pc는 서로 호출 관계가 없다", "셋 다 GM Platform server/를 호출하는 쪽 — server/가 MCP 서버를 호출하지 않는다"] },
+    { "dot": "emerald", "title": "mcp_server_dev vs pc", "items": ["dev: Claude Code 콘솔(CLI)용, tool 13개(실행·승인 10 + RAG검색 3)", "pc: Claude 데스크탑 앱용, dev와 동일 13개 + admin CRUD 20개 = 33개(SUPER_ADMIN 회사/프로젝트/사용자 관리)"] },
+    { "dot": "rose", "title": "분리된 데이터 계층", "items": ["메인 DB(gm_platform)와 감사로그 DB(gm_platform_log)는 물리적으로 분리된 별도 커넥션 풀", "Redis는 REDIS_ENABLED=false면 캐시 없이 직접 조회로 폴백", "rag_server는 양방향 연동 — server가 아웃박스로 밀어넣고(검색 프록시도 겸함), rag_server는 GET /internal/*로 전체 스냅샷을 직접 당겨와 자가치유(백필)한다"] }
+  ]
+}

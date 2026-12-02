@@ -26,3 +26,6 @@ tmp/
 
 # rag_server 인덱스 매니페스트 (로컬 재인덱싱 판단용, 재생성 가능)
 rag_server/data/
+
+# archify 작업 폴더 (완성본은 docs/diagrams/에 별도 보관)
+.archify/
