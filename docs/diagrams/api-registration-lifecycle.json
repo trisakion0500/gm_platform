@@ -2,7 +2,7 @@
   "schema_version": 3,
   "diagram_type": "lifecycle",
   "meta": {
-    "title": "gm_platform(멀티테넌트 GM-Tool 플랫폼)",
+    "title": "GM Platform (멀티테넌트 GM-Tool 플랫폼)",
     "subtitle": "API 등록 — 운영단계(api_stage) 전이",
     "output": "docs/diagrams/api-registration-lifecycle.html",
     "quality_profile": "showcase",

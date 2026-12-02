@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "6e6144bb-df69-4426-a9fd-898ba7c6a3e3",
+  "status": "current",
+  "command": "deliver",
+  "type": "lifecycle",
+  "input": "C:\\workspace\\gm_platform\\.archify\\lifecycle-api-registration-20261202-173908\\candidate.json",
+  "output": "C:\\workspace\\gm_platform\\docs\\diagrams\\api-registration-lifecycle.html",
+  "specification": {
+    "sha256": "6f09abd3913a5640694632ed54ee88d457cc006b4cc0970081f13913f007b51c",
+    "bytes": 3123
+  },
+  "artifact": {
+    "sha256": "4d0904c76933683ca5977307fe20046a19d24ede34fb8f427a54cbbca2581eb8",
+    "bytes": 837201
+  }
+}

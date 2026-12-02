@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "c171be62-e78c-4679-a12b-9e9193457029",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "C:\\workspace\\gm_platform\\.archify\\architecture-system-20261202-161017\\candidate.review2.json",
+  "output": "C:\\workspace\\gm_platform\\docs\\diagrams\\architecture.html",
+  "specification": {
+    "sha256": "46d7d374991366e7478c84d5aa26f4080db56f98fac6b6bf79bd8cdfd72886fe",
+    "bytes": 6537
+  },
+  "artifact": {
+    "sha256": "adc467ba4a4c59eed9d4c05c113c466936b8daed6886407c30cb646af27240a2",
+    "bytes": 861676
+  }
+}

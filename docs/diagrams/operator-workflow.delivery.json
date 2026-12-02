@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "641c26fd-ff13-4168-9b18-353344eb41f3",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "C:\\workspace\\gm_platform\\.archify\\workflow-operator-usage-20261202-173908\\candidate.json",
+  "output": "C:\\workspace\\gm_platform\\docs\\diagrams\\operator-workflow.html",
+  "specification": {
+    "sha256": "b45818955332065f60f41a5249809e796c24cee61306bad4b352e4bcad747747",
+    "bytes": 6294
+  },
+  "artifact": {
+    "sha256": "c33e6959f0cf7cb5b232d7d687fa0ddad14627fe3f0f87c4d4a83be7d208f79b",
+    "bytes": 857705
+  }
+}

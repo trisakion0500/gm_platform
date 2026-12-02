@@ -2,7 +2,7 @@
   "schema_version": 2,
   "diagram_type": "workflow",
   "meta": {
-    "title": "gm_platform(멀티테넌트 GM-Tool 플랫폼)",
+    "title": "GM Platform (멀티테넌트 GM-Tool 플랫폼)",
     "subtitle": "운영자의 API 실행 — 요청부터 승인·반려·취소까지",
     "output": "docs/diagrams/operator-workflow.html",
     "quality_profile": "showcase",
