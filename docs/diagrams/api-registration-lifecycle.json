@@ -1,0 +1,46 @@
+{
+  "schema_version": 3,
+  "diagram_type": "lifecycle",
+  "meta": {
+    "title": "gm_platform(멀티테넌트 GM-Tool 플랫폼)",
+    "subtitle": "API 등록 — 운영단계(api_stage) 전이",
+    "output": "docs/diagrams/api-registration-lifecycle.html",
+    "quality_profile": "showcase",
+    "locale": "ko",
+    "repository": {
+      "url": "https://github.com/trisakion0500/gm_platform.git",
+      "revision": "fe0d4c82f7e1ba111aa76a5c43948e8a39407b80"
+    }
+  },
+  "mainPath": ["created", "staging", "live"],
+  "states": [
+    { "id": "created", "type": "start", "label": "개발(20)", "sublabel": "SP_CREATE_API 등록 시 고정",
+      "sources": [
+        { "path": "server/src/routes/api.ts", "line": 69 },
+        { "path": "database/procedures/SP_CREATE_API.sql", "line": 79, "end_line": 93 }
+      ] },
+    { "id": "staging", "type": "active", "label": "스테이징(30)", "sublabel": "검증 진행 중",
+      "sources": [
+        { "path": "server/src/routes/api.ts", "line": 293 },
+        { "path": "database/procedures/SP_UPDATE_API.sql", "line": 125 }
+      ] },
+    { "id": "live", "type": "success", "label": "운영(40)", "sublabel": "실제 서비스 노출",
+      "sources": [
+        { "path": "client/src/pages/admin/apis/ApiDetailPage.tsx", "line": 311 },
+        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 105, "end_line": 112 }
+      ] }
+  ],
+  "transitions": [
+    { "id": "created-staging", "from": "created", "to": "staging", "label": "승급 (PATCH api_stage=30)" },
+    { "id": "staging-created-manual", "from": "staging", "to": "created", "label": "강등 (PATCH api_stage=20)", "variant": "dashed" },
+    { "id": "staging-live", "from": "staging", "to": "live", "label": "승급 (PATCH api_stage=40)" },
+    { "id": "live-staging-manual", "from": "live", "to": "staging", "label": "강등 (PATCH api_stage=30)", "variant": "dashed" },
+    { "id": "staging-created-auto", "from": "staging", "to": "created", "label": "자동 복귀(20)", "variant": "security" },
+    { "id": "live-created-auto", "from": "live", "to": "created", "label": "자동 복귀(20)", "variant": "security" }
+  ],
+  "cards": [
+    { "dot": "rose", "title": "자동 복귀가 우선한다", "items": ["api_code / endpoint / is_required_approval / response_view_type / update_endpoint 중 하나라도 바뀌면 요청한 api_stage 값은 무시되고 20으로 강제 복귀한다(SP_UPDATE_API)", "핵심 스펙이 바뀌면 재검증·재승급이 필요하다는 설계 의도"] },
+    { "dot": "emerald", "title": "단계가 곧 실행 권한", "items": ["stage=20은 SUPER_ADMIN·DEVELOPER만, stage=30은 여기에 APPROVER까지만 실행할 수 있다(SP_CREATE_API_EXECUTION)", "stage=40은 역할 제한이 없어 OPERATOR까지 전 역할이 실행할 수 있다"] },
+    { "dot": "cyan", "title": "단계를 건너뛰는 것도 막지 않는다", "items": ["SP_UPDATE_API는 호출 순서를 검사하지 않아 20→40 직접 승급·40→20 직접 강등도 그대로 반영된다(v_new_api_stage = COALESCE(i_api_stage, v_old_api_stage))"] }
+  ]
+}

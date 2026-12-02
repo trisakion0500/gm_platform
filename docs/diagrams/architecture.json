@@ -3,7 +3,7 @@
   "diagram_type": "architecture",
   "meta": {
     "title": "gm_platform(멀티테넌트 GM-Tool 플랫폼)",
-    "subtitle": "client/와 MCP 서버(dev/pc)는 서로 독립된 입구 — 둘 다 server/를 호출하는 쪽",
+    "subtitle": "시스템 구성 — client/와 MCP 서버(dev/pc)는 서로 독립된 입구",
     "output": "docs/diagrams/architecture.html",
     "quality_profile": "showcase",
     "locale": "ko",

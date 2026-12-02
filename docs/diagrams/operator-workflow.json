@@ -1,0 +1,79 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "gm_platform(멀티테넌트 GM-Tool 플랫폼)",
+    "subtitle": "운영자의 API 실행 — 요청부터 승인·반려·취소까지",
+    "output": "docs/diagrams/operator-workflow.html",
+    "quality_profile": "showcase",
+    "locale": "ko",
+    "repository": {
+      "url": "https://github.com/trisakion0500/gm_platform.git",
+      "revision": "fe0d4c82f7e1ba111aa76a5c43948e8a39407b80"
+    }
+  },
+  "lanes": [
+    { "id": "client", "label": "요청자 (전 역할)" },
+    { "id": "server", "label": "GM Platform server/" },
+    { "id": "target", "label": "test_game_server (대상 게임서버)" },
+    { "id": "approval", "label": "승인 처리 (DEVELOPER · APPROVER)", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "intake", "label": "요청", "fromCol": 0, "toCol": 1 },
+    { "id": "decision", "label": "판정", "fromCol": 2, "toCol": 2, "variant": "emphasis" },
+    { "id": "processing", "label": "실행 · 승인", "fromCol": 3, "toCol": 4 },
+    { "id": "outcome", "label": "종결", "fromCol": 5, "toCol": 5, "variant": "dashed" }
+  ],
+  "mainPath": ["requester", "create_execution", "gate", "call_target", "reflect_result"],
+  "nodes": [
+    { "id": "requester", "lane": "client", "col": 0, "type": "external", "label": "요청자", "sublabel": "OPERATOR 등 전 역할" },
+    { "id": "create_execution", "lane": "server", "col": 1, "type": "backend", "label": "실행 요청 생성", "sublabel": "POST /apis/:id/execute", "tag": "항상 status=10(PENDING)",
+      "sources": [
+        { "path": "server/src/routes/api.ts", "line": 466 },
+        { "path": "server/src/services/apiExecution.service.ts", "line": 65 },
+        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 125, "end_line": 130 }
+      ] },
+    { "id": "gate", "lane": "server", "col": 2, "type": "backend", "label": "즉시실행 판정", "sublabel": "is_required_approval · 역할 기준", "tag": "is_immediate",
+      "sources": [
+        { "path": "server/src/services/apiExecution.service.ts", "line": 67 },
+        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 121 }
+      ] },
+    { "id": "call_target", "lane": "target", "col": 3, "type": "external", "label": "대상 게임서버 호출", "sublabel": "X-API-Key HTTP POST",
+      "sources": [{ "path": "server/src/services/apiExecution.service.ts", "line": 21, "end_line": 23 }] },
+    { "id": "pending_review", "lane": "approval", "col": 3, "type": "messagebus", "label": "승인 대기열", "sublabel": "GET /api-executions/pending",
+      "sources": [
+        { "path": "server/src/routes/apiExecution.ts", "line": 69 },
+        { "path": "server/src/services/apiExecution.service.ts", "line": 117 }
+      ] },
+    { "id": "reflect_result", "lane": "server", "col": 4, "type": "database", "label": "결과 반영", "sublabel": "status 40(성공) / 50(실패)",
+      "sources": [{ "path": "database/procedures/SP_UPDATE_API_EXECUTION_RESULT.sql", "line": 44, "end_line": 50 }] },
+    { "id": "approve_reject", "lane": "approval", "col": 4, "type": "security", "label": "승인 / 반려", "sublabel": "DEVELOPER · APPROVER",
+      "sources": [
+        { "path": "server/src/routes/apiExecution.ts", "line": 227 },
+        { "path": "server/src/routes/apiExecution.ts", "line": 268 }
+      ] },
+    { "id": "cancel_request", "lane": "client", "col": 4, "type": "external", "label": "요청자 취소", "sublabel": "POST .../cancel (본인만)",
+      "sources": [{ "path": "server/src/routes/apiExecution.ts", "line": 311 }] },
+    { "id": "rejected", "lane": "approval", "col": 5, "type": "security", "label": "반려 확정", "sublabel": "status 30",
+      "sources": [{ "path": "database/procedures/SP_REJECT_API_EXECUTION.sql", "line": 68, "end_line": 74 }] },
+    { "id": "canceled", "lane": "server", "col": 5, "type": "database", "label": "취소 확정", "sublabel": "status 60",
+      "sources": [{ "path": "database/procedures/SP_CANCEL_API_EXECUTION.sql", "line": 60, "end_line": 66 }] }
+  ],
+  "edges": [
+    { "id": "requester-create", "from": "requester", "to": "create_execution", "label": "실행 요청" },
+    { "id": "create-gate", "from": "create_execution", "to": "gate" },
+    { "id": "gate-call", "from": "gate", "to": "call_target", "label": "즉시 실행", "variant": "emphasis" },
+    { "id": "gate-pending", "from": "gate", "to": "pending_review", "label": "승인 필요 (OPERATOR)", "variant": "dashed" },
+    { "id": "call-reflect", "from": "call_target", "to": "reflect_result", "label": "응답 반영" },
+    { "id": "pending-review", "from": "pending_review", "to": "approve_reject", "label": "검토" },
+    { "id": "pending-cancel", "from": "pending_review", "to": "cancel_request", "label": "취소 요청", "variant": "dashed" },
+    { "id": "approve-call", "from": "approve_reject", "to": "call_target", "label": "승인 후 호출", "variant": "emphasis", "role": "return" },
+    { "id": "approve-rejected", "from": "approve_reject", "to": "rejected", "label": "반려", "variant": "security", "role": "error" },
+    { "id": "cancel-canceled", "from": "cancel_request", "to": "canceled", "label": "취소 처리", "variant": "dashed" }
+  ],
+  "cards": [
+    { "dot": "cyan", "title": "PENDING은 항상 거쳐간다", "items": ["즉시실행(is_immediate=1)이어도 api_execution은 먼저 status=10(PENDING)으로 INSERT된 뒤 바로 HTTP 호출로 이어진다", "OPERATOR + is_required_approval=1인 경우만 승인 대기로 멈춘다(SP_CREATE_API_EXECUTION)"] },
+    { "dot": "emerald", "title": "승인 경로는 세션값이 아니라 실제 권한으로 재검증", "items": ["승인/반려는 세션 role_code가 아니라 대상 프로젝트의 실제 role_code(FN_GET_PROJECT_ROLE_CODE)가 DEVELOPER·APPROVER일 때만 허용된다", "취소는 역할과 무관하게 요청자 본인(request_user_id)만 가능하다(SP_CANCEL_API_EXECUTION)"] },
+    { "dot": "rose", "title": "종결된 건은 덮어쓰지 않는다", "items": ["외부 응답이 뒤늦게 와도 UPDATE WHERE status IN (10,20) 가드 때문에 이미 취소·반려된 건은 결과로 덮어써지지 않는다(SP_UPDATE_API_EXECUTION_RESULT)"] }
+  ]
+}
