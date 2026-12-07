@@ -40,12 +40,16 @@ function renderFieldControl(request: ApiRequestRow, codeGroupMap: Record<number,
 }
 
 // 생성된 초안(request_json 형태, 날짜는 문자열)을 폼에 넣기 전 DATE/DATETIME 필드만 DatePicker가 다루는 Dayjs로 변환.
+// setFieldsValue는 전달된 키만 갱신하므로, 이전 생성 결과가 남지 않도록 활성 파라미터 전체에 대해 항상
+// 값을 채운다 — 새 초안에 없는 필드는 명시적으로 undefined를 넣어 지운다.
 function toFormValues(requests: ApiRequestRow[], draft: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   requests.forEach((r) => {
     const value = draft[r.parameter_name];
-    if (value === undefined)
+    if (value === undefined) {
+      result[r.parameter_name] = undefined;
       return;
+    }
     if ((r.component_type === 3 || r.component_type === 4) && value)
       result[r.parameter_name] = dayjs(value as string);
     else
@@ -345,6 +349,15 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
   const [nlText, setNlText] = useState('');
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
+  const [genFilledCount, setGenFilledCount] = useState<number | null>(null);
+
+  // 생성 결과 Alert는 토스트처럼 일정 시간 뒤 자동으로 사라진다 — 매 생성마다 수동으로 닫아야 하는 번거로움 방지.
+  useEffect(() => {
+    if (genFilledCount === null)
+      return;
+    const timer = setTimeout(() => setGenFilledCount(null), 3000);
+    return () => clearTimeout(timer);
+  }, [genFilledCount]);
 
   const isEditableGrid = detail.api.response_view_type === 3;
   const activeRequests = detail.requests.filter((r) => r.status === 1).sort((a, b) => a.display_order - b.display_order);
@@ -352,10 +365,12 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
 
   async function handleGenerate(): Promise<void> {
     setGenError(null);
+    setGenFilledCount(null);
     setGenerating(true);
     try {
       const draft = await apiApi.generateApiRequest(apiId, nlText);
       form.setFieldsValue(toFormValues(activeRequests, draft));
+      setGenFilledCount(Object.keys(draft).length);
     } catch (err) {
       setGenError(getErrorMessage(err, '생성에 실패했습니다.'));
     } finally {
@@ -415,6 +430,16 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
             />
             <Button onClick={handleGenerate} loading={generating} disabled={!nlText.trim()}>생성</Button>
           </Space.Compact>
+          {genFilledCount !== null && (
+            <Alert
+              type={genFilledCount > 0 ? 'success' : 'warning'}
+              showIcon
+              closable
+              onClose={() => setGenFilledCount(null)}
+              message={genFilledCount > 0 ? `${genFilledCount}개 입력값을 채웠습니다. 아래에서 확인 후 실행하세요.` : '입력값을 찾지 못했습니다. 설명을 더 구체적으로 적어보세요.'}
+              style={{ marginTop: 8 }}
+            />
+          )}
         </>
       )}
 
