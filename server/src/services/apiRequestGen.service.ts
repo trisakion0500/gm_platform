@@ -71,8 +71,14 @@ async function buildInputSchema(
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const r of activeRequests) {
-    const description = r.description ? `${r.parameter_label} — ${r.description}` : r.parameter_label;
-    const enumValues = r.code_group_id > 0 ? (itemsByGroup.get(r.code_group_id) ?? []).map((i) => i.code_value) : null;
+    const codeItems = r.code_group_id > 0 ? (itemsByGroup.get(r.code_group_id) ?? []) : null;
+    const enumValues = codeItems ? codeItems.map((i) => i.code_value) : null;
+    // enum만 주면 Claude가 code_value(예: "3")가 무슨 뜻인지 알 길이 없어 자연어 용어(예: "골드")를 못 매핑한다 —
+    // code_name을 description에 사람이 읽는 매핑으로 함께 노출해 모델이 실제 뜻으로 값을 고를 수 있게 한다.
+    const enumHint = codeItems && codeItems.length > 0
+      ? ` (선택 가능한 값: ${codeItems.map((i) => `${i.code_value}=${i.code_name}`).join(', ')})`
+      : '';
+    const description = (r.description ? `${r.parameter_label} — ${r.description}` : r.parameter_label) + enumHint;
 
     if (r.component_type === 7 && enumValues)
       properties[r.parameter_name] = { type: 'array', items: { type: 'string', enum: enumValues }, description };
