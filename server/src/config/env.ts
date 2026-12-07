@@ -102,6 +102,12 @@ export const env = {
     baseUrl: process.env.RAG_BASE_URL ?? 'http://127.0.0.1:3200',
     apiKey: process.env.RAG_API_KEY, // rag_server의 RAG_API_KEY와 동일 값. 미설정 시 헤더 없이 호출(로컬 개발용)
   },
+  // Claude API(Anthropic) — 자연어→API 실행 요청 생성 기능(POST /apis/:api_id/generate-request)용.
+  // required에 넣지 않음 — 이 키가 없어도 다른 기능은 정상 동작해야 하고, 실제 호출 시점(service)에서
+  // 미설정이면 그때 에러 처리하는 쪽이 YAGNI(이 기능을 안 쓰는 배포는 서버 기동 자체를 막을 이유가 없음).
+  anthropic: {
+    apiKey: process.env.ANTHROPIC_API_KEY,
+  },
 };
 
 // sessionGenTtlSeconds가 sessionCacheTtlSeconds보다 짧거나 같으면, generation 키가 먼저 만료돼
