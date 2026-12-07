@@ -73,6 +73,7 @@
 | `API_INDEX_SYNC_INTERVAL_MS` | ✗ | `15000` | `api_index_sync_queue`(아웃박스, RAG Phase 2) 폴링 주기(ms). `RAG_ENABLED=true`일 때만 워커가 동작. |
 | `LOG_AUDIT_INDEX_SYNC_INTERVAL_MS` | ✗ | `15000` | `log_audit_index_sync_queue`(아웃박스, RAG Phase 3) 폴링 주기(ms). `RAG_ENABLED=true`일 때만 워커가 동작. |
 | `ANTHROPIC_API_KEY` | ✗ | — | Claude API(Anthropic) 키. 자연어→API 실행 요청 생성 기능(`POST /apis/:api_id/generate-request`, 구현 중)용. |
+| `ANTHROPIC_REQUEST_TIMEOUT_MS` | ✗ | `15000` | GM Platform 서버→Anthropic API 호출 타임아웃(ms). 초과 시 `LLM_SERVICE_UNAVAILABLE`(503)로 변환. |
 | `REDIS_ENABLED` | ✗ | `false` | 로그인 리미터·참조 데이터 캐시·세션 캐시의 Redis 사용 여부. `false`면 리미터·참조데이터는 인메모리로, 세션 캐시는 캐시 없이 매 요청 MySQL 조회로 폴백(`config/redis.ts`가 이 값으로 `redisClient` 생성 여부 결정). |
 | `REDIS_HOST` | ✗ | `127.0.0.1` | Redis 접속 호스트. |
 | `REDIS_PORT` | ✗ | `6379` | Redis 접속 포트. |

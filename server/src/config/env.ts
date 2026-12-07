@@ -107,6 +107,7 @@ export const env = {
   // 미설정이면 그때 에러 처리하는 쪽이 YAGNI(이 기능을 안 쓰는 배포는 서버 기동 자체를 막을 이유가 없음).
   anthropic: {
     apiKey: process.env.ANTHROPIC_API_KEY,
+    requestTimeoutMs: Number(process.env.ANTHROPIC_REQUEST_TIMEOUT_MS ?? 15000),
   },
 };
 

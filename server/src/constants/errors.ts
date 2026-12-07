@@ -70,6 +70,8 @@ export const ERROR_MAP = {
   DB_ERROR:              { code: 50001, message: 'DB 오류',                            httpStatus: 500 },
   /** rag_server 연동 실패 (네트워크 오류·타임아웃·모델 로딩 중 등) */
   RAG_SERVICE_UNAVAILABLE: { code: 50002, message: '문서 검색 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해주세요.', httpStatus: 503 },
+  /** Claude API(Anthropic) 연동 실패 (키 미설정, 네트워크 오류, 타임아웃 등 사유 구분 없이 통일) */
+  LLM_SERVICE_UNAVAILABLE: { code: 50003, message: '자연어 요청 생성 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해주세요.', httpStatus: 503 },
 } as const;
 
 /** ERROR_MAP의 키 타입 */
