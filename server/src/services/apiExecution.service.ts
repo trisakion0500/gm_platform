@@ -36,7 +36,7 @@ async function callExternalApi(executionId: number, url: string, body: unknown, 
     // 우선 사용한다 — 없으면(네트워크 오류 등 응답 자체가 없는 경우) axios의 범용 메시지로 폴백.
     const responseMessage = axios.isAxiosError(err) && typeof err.response?.data?.message === 'string' ? err.response.data.message : null;
     const msg = isTimeout ? 'Timeout Response' : responseMessage ?? String(err.message ?? 'Unknown error');
-    logger.error(`외부 API 호출 실패 (execution ${executionId}): ${msg}`, err.stack);
+    logger.error(`External API call failed (execution ${executionId}): ${msg}`, err.stack);
     await db.updateApiExecutionResult(executionId, 50, null, msg);
   }
 }

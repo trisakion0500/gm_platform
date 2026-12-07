@@ -100,7 +100,7 @@ export async function searchLogAudits(
     if (err instanceof AppError)
       throw err;
     // err 객체 자체·JSON.stringify(err)는 절대 로깅하지 않는다 — axios 에러는 config.headers(X-API-Key 평문)를 담고 있다. err.stack만 사용.
-    logger.error(`rag_server(gm_logs) 연동 실패: ${err instanceof Error ? err.message : String(err)}`, err instanceof Error ? err.stack : undefined);
+    logger.error(`rag_server(gm_logs) call failed: ${err instanceof Error ? err.message : String(err)}`, err instanceof Error ? err.stack : undefined);
     throw new AppError(
       ERROR_MAP.RAG_SERVICE_UNAVAILABLE.code,
       ERROR_MAP.RAG_SERVICE_UNAVAILABLE.message,
