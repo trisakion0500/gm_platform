@@ -45,6 +45,20 @@ function schemaTypeFor(parameterType: number): { type: string; format?: string }
 }
 
 /**
+ * Claude tool schema에 들어가는 DB 자유 텍스트(파라미터 라벨/설명, code_name)를 한 줄로 접고 길이를 제한한다.
+ * 이 값들은 SUPER_ADMIN/DEVELOPER가 입력하지만, 개행/제어문자를 섞어 프롬프트 영역에 다중 줄 지시문을
+ * 끼워 넣거나 과도하게 길게 채우는 것까지 막기 위한 방어적 정제다(최종 실행은 execute()가 다시 검증하지만,
+ * 화면에 보여주는 초안 생성 단계에서도 선제적으로 좁혀둔다).
+ * @author trisakion
+ * @param text 원본 텍스트
+ * @param maxLength 자를 최대 길이
+ * @returns 개행 제거 + 길이 제한된 한 줄 텍스트
+ */
+function sanitizeForPrompt(text: string, maxLength: number): string {
+  return text.replace(/[\r\n\t]+/g, ' ').trim().slice(0, maxLength);
+}
+
+/**
  * api_request 파라미터 목록을 Claude Tool Use용 JSON Schema로 변환한다.
  * code_group_id가 있는 파라미터(SELECT/RADIO/CHECKBOX)는 활성 code_item 값을 enum으로 포함시켜
  * Claude가 존재하지 않는 값을 임의로 만들어내지 못하게 막는다. CHECKBOX(7)는 다중 선택이라 배열(items.enum)로 표현한다.
@@ -73,12 +87,13 @@ async function buildInputSchema(
   for (const r of activeRequests) {
     const codeItems = r.code_group_id > 0 ? (itemsByGroup.get(r.code_group_id) ?? []) : null;
     const enumValues = codeItems ? codeItems.map((i) => i.code_value) : null;
+    const label = sanitizeForPrompt(r.parameter_label, 80);
     // enum만 주면 Claude가 code_value(예: "3")가 무슨 뜻인지 알 길이 없어 자연어 용어(예: "골드")를 못 매핑한다 —
     // code_name을 description에 사람이 읽는 매핑으로 함께 노출해 모델이 실제 뜻으로 값을 고를 수 있게 한다.
     const enumHint = codeItems && codeItems.length > 0
-      ? ` (선택 가능한 값: ${codeItems.map((i) => `${i.code_value}=${i.code_name}`).join(', ')})`
+      ? ` (선택 가능한 값: ${codeItems.map((i) => `${i.code_value}=${sanitizeForPrompt(i.code_name, 30)}`).join(', ')})`
       : '';
-    const description = (r.description ? `${r.parameter_label} — ${r.description}` : r.parameter_label) + enumHint;
+    const description = (r.description ? `${label} — ${sanitizeForPrompt(r.description, 200)}` : label) + enumHint;
 
     if (r.component_type === 7 && enumValues)
       properties[r.parameter_name] = { type: 'array', items: { type: 'string', enum: enumValues }, description };
