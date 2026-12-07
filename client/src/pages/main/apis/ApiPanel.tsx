@@ -39,6 +39,21 @@ function renderFieldControl(request: ApiRequestRow, codeGroupMap: Record<number,
   }
 }
 
+// 생성된 초안(request_json 형태, 날짜는 문자열)을 폼에 넣기 전 DATE/DATETIME 필드만 DatePicker가 다루는 Dayjs로 변환.
+function toFormValues(requests: ApiRequestRow[], draft: Record<string, unknown>): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  requests.forEach((r) => {
+    const value = draft[r.parameter_name];
+    if (value === undefined)
+      return;
+    if ((r.component_type === 3 || r.component_type === 4) && value)
+      result[r.parameter_name] = dayjs(value as string);
+    else
+      result[r.parameter_name] = value;
+  });
+  return result;
+}
+
 // DatePicker가 돌려주는 Dayjs 객체를 실행 요청 전 문자열로 변환 — 나머지 컴포넌트는 이미 전송 가능한 원시값을 반환한다.
 function formatSubmitValues(requests: ApiRequestRow[], rawValues: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {};
@@ -327,10 +342,26 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
   const setExecutionResult = useApiWorkspaceStore((state) => state.setExecutionResult);
   const [executing, setExecuting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [nlText, setNlText] = useState('');
+  const [generating, setGenerating] = useState(false);
+  const [genError, setGenError] = useState<string | null>(null);
 
   const isEditableGrid = detail.api.response_view_type === 3;
   const activeRequests = detail.requests.filter((r) => r.status === 1).sort((a, b) => a.display_order - b.display_order);
   const activeResponses = detail.responses.filter((r) => r.status === 1).sort((a, b) => a.display_order - b.display_order);
+
+  async function handleGenerate(): Promise<void> {
+    setGenError(null);
+    setGenerating(true);
+    try {
+      const draft = await apiApi.generateApiRequest(apiId, nlText);
+      form.setFieldsValue(toFormValues(activeRequests, draft));
+    } catch (err) {
+      setGenError(getErrorMessage(err, '생성에 실패했습니다.'));
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   async function handleExecute(): Promise<void> {
     setErrorMessage(null);
@@ -369,6 +400,24 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
       )}
 
       {!isEditableGrid && <Typography.Text strong>Request</Typography.Text>}
+
+      {!isEditableGrid && activeRequests.length > 0 && (
+        <>
+          {genError && (
+            <Alert type="error" message={genError} showIcon closable onClose={() => setGenError(null)} style={{ marginTop: 8 }} />
+          )}
+          <Space.Compact style={{ width: '100%', marginTop: 8 }}>
+            <Input
+              placeholder="자연어로 설명하면 아래 입력값을 채워줍니다. 예: 캐릭터 12345에게 아이템 9001 1개 지급"
+              value={nlText}
+              onChange={(e) => setNlText(e.target.value)}
+              onPressEnter={handleGenerate}
+            />
+            <Button onClick={handleGenerate} loading={generating} disabled={!nlText.trim()}>생성</Button>
+          </Space.Compact>
+        </>
+      )}
+
       <Form
         form={form}
         layout="horizontal"

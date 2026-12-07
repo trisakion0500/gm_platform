@@ -86,3 +86,8 @@ export function createApiResponse(apiId: number, payload: CreateApiResponsePaylo
 export function executeApi(apiId: number, requestJson: Record<string, unknown>, isUpdate = false): Promise<ApiExecutionRow> {
   return axiosInstance.post(`/apis/${apiId}/execute`, { request_json: requestJson, is_update: isUpdate ? 1 : undefined }).then(unwrap<ApiExecutionRow>);
 }
+
+// 자연어 설명으로부터 요청 파라미터 초안을 생성한다. 생성 결과는 신뢰하지 않음 — 화면에서 확인/수정 후 executeApi로 직접 실행해야 한다.
+export function generateApiRequest(apiId: number, naturalLanguageText: string): Promise<Record<string, unknown>> {
+  return axiosInstance.post(`/apis/${apiId}/generate-request`, { natural_language_text: naturalLanguageText }).then(unwrap<Record<string, unknown>>);
+}

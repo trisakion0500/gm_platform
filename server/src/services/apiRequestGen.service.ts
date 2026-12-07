@@ -87,6 +87,41 @@ async function buildInputSchema(
   return { type: 'object', properties, required };
 }
 
+interface SchemaProperty { type?: string; enum?: unknown[]; items?: { enum?: unknown[] } }
+
+/**
+ * Claude가 반환한 tool_use input을 스키마(enum allowlist)로 다시 한번 거른다 — tool_choice로 스키마를
+ * 강제해도 모델이 허용 목록 밖 값을 만들어낼 가능성을 배제할 수 없다(execute()가 최종 검증을 다시 하지만,
+ * 화면에 보여주는 초안 단계에서도 걸러서 사용자가 애초에 틀린 값을 보지 않게 한다).
+ * @author trisakion
+ * @param input Claude tool_use 블록의 input
+ * @param schema buildInputSchema가 만든 input_schema
+ * @returns 스키마에 정의된 키만, enum이 있는 필드는 허용값만 남긴 결과
+ */
+function sanitizeDraft(input: Record<string, unknown>, schema: { properties: Record<string, unknown> }): Record<string, unknown> {
+  const result: Record<string, unknown> = {};
+  for (const [key, rawValue] of Object.entries(input)) {
+    const propSchema = schema.properties[key] as SchemaProperty | undefined;
+    if (!propSchema)
+      continue;
+    if (propSchema.enum) {
+      if (propSchema.enum.includes(rawValue))
+        result[key] = rawValue;
+      continue;
+    }
+    if (propSchema.type === 'array' && propSchema.items?.enum) {
+      if (!Array.isArray(rawValue))
+        continue;
+      const filtered = rawValue.filter((v) => propSchema.items!.enum!.includes(v));
+      if (filtered.length > 0)
+        result[key] = filtered;
+      continue;
+    }
+    result[key] = rawValue;
+  }
+  return result;
+}
+
 /**
  * 자연어 설명으로부터 API 실행 요청 파라미터(request_json) 초안을 생성한다.
  * Claude가 만든 결과는 초안일 뿐이다 — 사용자가 화면에서 확인/수정 후 기존 실행 버튼(POST /apis/:api_id/execute)으로
@@ -123,7 +158,7 @@ export async function generateApiRequest(
     );
     if (!toolUse)
       throw new Error('Claude response contains no tool_use block');
-    return toolUse.input as Record<string, unknown>;
+    return sanitizeDraft(toolUse.input as Record<string, unknown>, inputSchema);
   } catch (err) {
     if (err instanceof AppError)
       throw err;
