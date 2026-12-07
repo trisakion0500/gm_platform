@@ -4,6 +4,7 @@ import { requireRole } from '../middleware/role';
 import { ROLE } from '../constants/roles';
 import * as ctrl from '../controllers/api.controller';
 import * as execCtrl from '../controllers/apiExecution.controller';
+import * as genCtrl from '../controllers/apiRequestGen.controller';
 
 const router = Router();
 
@@ -464,5 +465,57 @@ router.post('/:api_id/responses', authenticate, requireRole(ROLE.SUPER_ADMIN, RO
  *         $ref: '#/components/responses/NotFound'
  */
 router.post('/:api_id/execute',   authenticate, requireRole(ROLE.SUPER_ADMIN, ROLE.DEVELOPER, ROLE.APPROVER, ROLE.OPERATOR), execCtrl.executeApi);
+
+/**
+ * @swagger
+ * /apis/{api_id}/generate-request:
+ *   post:
+ *     tags: [Api]
+ *     summary: 자연어로 API 실행 요청 파라미터 초안 생성
+ *     description: |
+ *       Claude API로 자연어 설명을 해당 API의 요청 파라미터 스키마에 맞게 변환한다. 생성 결과는 초안일 뿐이며,
+ *       화면에서 확인/수정 후 `POST /apis/{api_id}/execute`로 직접 실행해야 한다(그 경로의 필수값·타입·allowlist 검증을 그대로 다시 통과).
+ *     security:
+ *       - bearerAuth: []
+ *     x-required-roles: SUPER_ADMIN, DEVELOPER, APPROVER, OPERATOR
+ *     parameters:
+ *       - in: path
+ *         name: api_id
+ *         required: true
+ *         schema: { type: integer, example: 1 }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [natural_language_text]
+ *             properties:
+ *               natural_language_text:
+ *                 type: string
+ *                 example: 캐릭터 12345에게 아이템 9001 1개 지급해줘
+ *     responses:
+ *       200:
+ *         description: 생성 성공 — 요청 파라미터 초안(key-value), 활성 파라미터가 없으면 빈 객체
+ *         content:
+ *           application/json:
+ *             example:
+ *               result: 0
+ *               data:
+ *                 character_id: 12345
+ *                 item_id: 9001
+ *                 quantity: 1
+ *       400:
+ *         $ref: '#/components/responses/BadRequest'
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ *       503:
+ *         description: Claude API 연동 실패 (키 미설정·네트워크 오류·타임아웃 등, 사유 구분 없이 통일)
+ */
+router.post('/:api_id/generate-request', authenticate, requireRole(ROLE.SUPER_ADMIN, ROLE.DEVELOPER, ROLE.APPROVER, ROLE.OPERATOR), genCtrl.generateApiRequest);
 
 export default router;
