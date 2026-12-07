@@ -24,6 +24,7 @@ export const REDIS_KEY_PREFIX = env.redis.keyPrefix;
 
 export const redisKeys = {
   rateLimit: `${REDIS_KEY_PREFIX}ratelimit:`,
+  generateRequestRateLimit: `${REDIS_KEY_PREFIX}ratelimit:genreq:`,
   headerData: (roleCode: number, companyId: number, userId: number) =>
     `${REDIS_KEY_PREFIX}header-data:${roleCode}:${companyId}:${userId}`,
   activeApis: (projectId: number, callerRoleCode: number, callerUserId: number) =>

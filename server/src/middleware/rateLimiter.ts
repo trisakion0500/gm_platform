@@ -28,3 +28,21 @@ export const loginLimiter = rateLimit({
     fail(res, ERROR_MAP.TOO_MANY_REQUESTS);
   },
 });
+
+/**
+ * POST /apis/:api_id/generate-request(유료 Claude API 호출) 남용 방지 리미터. authenticate 이후에 붙어
+ * req.user가 항상 존재하므로, loginLimiter(IP 기준)와 달리 user_id 기준으로 건다 — 사무실 공유 IP 특성상
+ * IP 기준으로는 한 사용자의 남용이 동료 전체를 막거나, 반대로 거의 제한이 안 걸리는 문제가 있어서다.
+ * @author trisakion
+ */
+export const generateRequestLimiter = rateLimit({
+  windowMs: env.generateRequestRateLimit.windowMs,
+  max: env.generateRequestRateLimit.max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req: Request) => String(req.user!.user_id),
+  store: client ? new RedisRateLimitStore(client, redisKeys.generateRequestRateLimit) : undefined,
+  handler: (_req: Request, res: Response) => {
+    fail(res, ERROR_MAP.TOO_MANY_REQUESTS);
+  },
+});

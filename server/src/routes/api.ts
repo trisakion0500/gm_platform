@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth';
 import { requireRole } from '../middleware/role';
+import { generateRequestLimiter } from '../middleware/rateLimiter';
 import { ROLE } from '../constants/roles';
 import * as ctrl from '../controllers/api.controller';
 import * as execCtrl from '../controllers/apiExecution.controller';
@@ -516,6 +517,6 @@ router.post('/:api_id/execute',   authenticate, requireRole(ROLE.SUPER_ADMIN, RO
  *       503:
  *         description: Claude API 연동 실패 (키 미설정·네트워크 오류·타임아웃 등, 사유 구분 없이 통일)
  */
-router.post('/:api_id/generate-request', authenticate, requireRole(ROLE.SUPER_ADMIN, ROLE.DEVELOPER, ROLE.APPROVER, ROLE.OPERATOR), genCtrl.generateApiRequest);
+router.post('/:api_id/generate-request', authenticate, requireRole(ROLE.SUPER_ADMIN, ROLE.DEVELOPER, ROLE.APPROVER, ROLE.OPERATOR), generateRequestLimiter, genCtrl.generateApiRequest);
 
 export default router;

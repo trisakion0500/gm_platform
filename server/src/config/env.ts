@@ -72,6 +72,11 @@ export const env = {
     windowMs: Number(process.env.LOGIN_RATE_LIMIT_WINDOW_MS ?? 900000), // 기본 15분
     max: Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10), // 기본 IP당 10회
   },
+  // POST /apis/:api_id/generate-request(유료 Claude API 호출) 남용 방지 — IP가 아닌 user_id당 제한(로그인 전 호출 불가능한 라우트라 user_id를 바로 쓸 수 있음)
+  generateRequestRateLimit: {
+    windowMs: Number(process.env.GENERATE_REQUEST_RATE_LIMIT_WINDOW_MS ?? 900000), // 기본 15분
+    max: Number(process.env.GENERATE_REQUEST_RATE_LIMIT_MAX ?? 10), // 기본 user_id당 10회
+  },
   sessionCleanupCron: process.env.SESSION_CLEANUP_CRON ?? '0 4 * * *', // 만료 세션 정리 크론 표현식, 기본 매일 새벽 4시
   apiIndexSyncIntervalMs: Number(process.env.API_INDEX_SYNC_INTERVAL_MS ?? 15000), // api_index_sync_queue(아웃박스) 폴링 주기, 기본 15초
   logAuditIndexSyncIntervalMs: Number(process.env.LOG_AUDIT_INDEX_SYNC_INTERVAL_MS ?? 15000), // log_audit_index_sync_queue(아웃박스, RAG Phase 3) 폴링 주기, 기본 15초
