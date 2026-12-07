@@ -110,6 +110,7 @@
 | S2S 호출    | HTTP/HTTPS POST (JSON Payload) |
 | 로깅        | log_audit + log4js             |
 | API 문서    | Swagger UI (swagger-jsdoc)     |
+| LLM 연동    | Claude API (`@anthropic-ai/sdk`) — 자연어→API 실행 요청 생성 기능용 |
 
 > **JWT + user_session을 함께 쓰는 이유**
 > JWT만 사용하면 발급된 토큰이 만료되기 전까지는 서버가 강제로 무효화할 방법이 없다. 하지만 운영 도구 특성상 계정 정지, 권한 변경, 강제 로그아웃처럼 **즉시 반영되어야 하는 상황**이 자주 발생한다. 그래서 JWT는 API 인증(stateless 검증)에 사용하고, `user_session`을 별도로 두어 세션 단위로 무효화 여부를 확인함으로써 토큰이 살아있어도 서버 쪽에서 즉시 접근을 차단할 수 있도록 했다. 세션 무효화가 핵심 이유다.

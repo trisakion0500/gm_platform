@@ -12,6 +12,7 @@
     "fix-seed-phone": "tsx src/scripts/fixSeedPhone.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.17.0",
     "axios": "1.18.1",
     "bcrypt": "6.0.0",
     "cors": "2.8.5",
