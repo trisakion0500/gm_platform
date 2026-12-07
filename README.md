@@ -264,6 +264,7 @@ AI는 문서 초안 작성과 반복적인 코드 작업의 속도를 높이는 
 - ✅ MCP 서버 구현 완료 — mcp_server_dev(role 기반 tool 게이팅) + mcp_server_pc(admin CRUD 확장), Claude Code·Claude Desktop 양쪽 연결 검증 ([19](docs/19_MCP_SERVER_DEV.md)·[20_MCP_SERVER_PC.md](docs/20_MCP_SERVER_PC.md))
 - ✅ 외부 API 인증(X-API-Key) 구현 완료 — 발급/암호화/자동폐기 구조([기술적 도전과 해결](#기술적-도전과-해결) 참고)
 - ✅ RAG 서버 구현 완료 — 문서(Phase 1)/API 정의(Phase 2)/감사로그(Phase 3) 3단계 자연어 검색, Qdrant + 로컬 임베딩, 프로젝트·회사 단위 접근제어 이식 ([21_RAG_SERVER.md](docs/21_RAG_SERVER.md))
+- ⬜ Claude API 연동 (자연어→API 실행 요청 생성) — 진행 중, `@anthropic-ai/sdk` 설치 완료
 
 ---
 
