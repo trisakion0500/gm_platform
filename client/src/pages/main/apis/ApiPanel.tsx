@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Checkbox, DatePicker, Descriptions, Form, Input, InputNumber, Radio, Select, Space, Table, Tag, Typography } from 'antd';
 import { CloseOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -40,16 +40,20 @@ function renderFieldControl(request: ApiRequestRow, codeGroupMap: Record<number,
 }
 
 // 생성된 초안(request_json 형태, 날짜는 문자열)을 폼에 넣기 전 DATE/DATETIME 필드만 DatePicker가 다루는 Dayjs로 변환.
-// setFieldsValue는 전달된 키만 갱신하므로, 이전 생성 결과가 남지 않도록 활성 파라미터 전체에 대해 항상
-// 값을 채운다 — 새 초안에 없는 필드는 명시적으로 undefined를 넣어 지운다.
-function toFormValues(requests: ApiRequestRow[], draft: Record<string, unknown>): Record<string, unknown> {
+// setFieldsValue는 전달된 키만 갱신한다 — 이전 생성 결과가 그대로 남는 걸 막아야 하지만, 활성 파라미터
+// 전체를 clear하면 AI가 채운 적 없는(운영자가 직접 입력한) 값까지 재생성할 때마다 조용히 지워진다.
+// 그래서 "이전 생성이 실제로 채웠던 키"(prevDraftKeys)만 지움 대상으로 삼는다 — 거기 없던 키는 수동 입력으로
+// 간주해 보존한다.
+function toFormValues(requests: ApiRequestRow[], draft: Record<string, unknown>, prevDraftKeys: Set<string>): Record<string, unknown> {
   const result: Record<string, unknown> = {};
+  prevDraftKeys.forEach((name) => {
+    if (!(name in draft))
+      result[name] = undefined;
+  });
   requests.forEach((r) => {
     const value = draft[r.parameter_name];
-    if (value === undefined) {
-      result[r.parameter_name] = undefined;
+    if (value === undefined)
       return;
-    }
     if ((r.component_type === 3 || r.component_type === 4) && value)
       result[r.parameter_name] = dayjs(value as string);
     else
@@ -350,6 +354,7 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
   const [generating, setGenerating] = useState(false);
   const [genError, setGenError] = useState<string | null>(null);
   const [genFilledCount, setGenFilledCount] = useState<number | null>(null);
+  const prevDraftKeysRef = useRef<Set<string>>(new Set());
 
   // 생성 결과 Alert는 토스트처럼 일정 시간 뒤 자동으로 사라진다 — 매 생성마다 수동으로 닫아야 하는 번거로움 방지.
   useEffect(() => {
@@ -369,7 +374,8 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
     setGenerating(true);
     try {
       const draft = await apiApi.generateApiRequest(apiId, nlText);
-      form.setFieldsValue(toFormValues(activeRequests, draft));
+      form.setFieldsValue(toFormValues(activeRequests, draft, prevDraftKeysRef.current));
+      prevDraftKeysRef.current = new Set(Object.keys(draft));
       setGenFilledCount(Object.keys(draft).length);
     } catch (err) {
       setGenError(getErrorMessage(err, '생성에 실패했습니다.'));
