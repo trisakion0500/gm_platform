@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import Anthropic from '@anthropic-ai/sdk';
 import { env } from '../config/env';
 import { AppError, APIRequestRow, ActiveCodeItemRow } from '../types';
@@ -6,7 +8,11 @@ import * as apiService from './api.service';
 import * as codeGroupService from './codeGroup.service';
 import logger from '../utils/logger';
 
-const MODEL = 'claude-haiku-5-5';
+/** 모델/프롬프트는 재배포(빌드) 없이 바꿀 수 있도록 코드가 아닌 JSON에서 읽는다 — server/ 기준 상대경로(logs/ 등과 동일 관례). 서버 기동(모듈 최초 로드) 시 한 번만 읽는다. */
+interface PromptConfig { model: string; systemPrompt: string; toolDescription: string }
+const promptConfig: PromptConfig = JSON.parse(
+  fs.readFileSync(path.join(process.cwd(), 'prompts', 'apiRequestGen.json'), 'utf-8'),
+);
 
 /**
  * Anthropic 클라이언트를 생성한다. 키 미설정 시 SDK 자체 에러 대신 ERROR_MAP 패턴에 맞는 AppError로 던진다.
@@ -105,11 +111,11 @@ export async function generateApiRequest(
 
   try {
     const response = await getClient().messages.create({
-      model: MODEL,
+      model: promptConfig.model,
       max_tokens: 1024,
-      system: '당신은 GM Platform의 API 실행 요청 생성기입니다. 사용자의 자연어 설명을 근거로 주어진 도구의 스키마에 맞는 값만 생성하세요. 스키마에 없는 필드는 추가하지 말고, enum이 있는 필드는 반드시 그 값 중 하나를 그대로 사용하세요.',
+      system: promptConfig.systemPrompt,
       messages: [{ role: 'user', content: naturalLanguageText }],
-      tools: [{ name: 'generate_api_request', description: 'API 실행에 필요한 요청 파라미터를 생성한다.', input_schema: inputSchema }],
+      tools: [{ name: 'generate_api_request', description: promptConfig.toolDescription, input_schema: inputSchema }],
       tool_choice: { type: 'tool', name: 'generate_api_request' },
     });
     const toolUse = response.content.find(
