@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /server
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /client
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /rag_server
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /test_game_server
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /mcp_server_dev
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /mcp_server_pc
+    schedule:
+      interval: weekly
