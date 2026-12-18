@@ -13,9 +13,9 @@
 --          is_required_approval=0: 10 -> (40, 50, 60)
 --          is_required_approval=1: OPERATOR는 10(PENDING) 생성만 가능
 --            승인: SUPER_ADMIN/DEVELOPER/APPROVER 가 10 -> (20, 30) 처리
---            승인 이후: 20 -> (40, 50, 60)
+--            승인 이후: 20 -> (40, 50)
 --        반려 시 reject_reason 필수
---        60:CANCELED 은 요청자만 가능
+--        60:CANCELED 은 요청자만, 10(PENDING) 상태에서만 가능 (승인 이후 20에서는 취소 불가)
 -- ------------------------------------------------------------------------------------------------------------ --
 SET FOREIGN_KEY_CHECKS = 0;
 DROP TABLE IF EXISTS `api_execution`;
