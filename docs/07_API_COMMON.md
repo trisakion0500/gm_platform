@@ -564,6 +564,16 @@ script-src-attr 'none'; style-src 'self' https: 'unsafe-inline'; upgrade-insecur
 
 GM Platform이 외부 게임서버(`project.api_base_url`)를 호출할 때는 `X-API-Key` 헤더 하나로만 인증한다. 발급/재발급은 `POST /projects/:project_id/api-key`(SUPER_ADMIN, DEVELOPER)이며, 평문은 발급 응답에 1회만 노출되고 이후 조회는 `has_api_key`(발급 여부)만 반환한다. `api_base_url`을 변경하면 같은 트랜잭션에서 기존 키가 자동 폐기된다.
 
+### 실행자 식별 헤더 (X-GM-*)
+
+| 헤더 | 값 | 전송 조건 |
+|---|---|---|
+| `X-GM-Operator-Id` | 실행 요청자 `user_id`(승인 후 실행이어도 승인자가 아니라 원 요청자) | 항상 |
+| `X-GM-Approver-Id` | 승인자 `user_id` | 승인을 거쳐 실행된 경우만 |
+| `X-GM-Execution-Id` | `api_execution_id` | 항상 |
+
+게임서버가 감사 로그에 실행자를 남기기 위한 값이며 인증 수단이 아니다. 이름·로그인 ID 대신 숫자 `user_id`만 보내 외부 서버에 개인정보가 나가지 않게 한다. 값은 세션과 실행 이력에서만 채우고(`apiExecution.service.ts`의 `callExternalApi()`), `request_json`은 본문으로만 전달되므로 요청자가 덮어쓸 수 없다.
+
 ### HMAC-SHA256 서명 방식은 검토 후 도입하지 않기로 결정
 
 게임서버 쪽 검증 로직을 GM Platform이 강제할 수 없는 구조다 — `test_game_server`는 검증 목적으로 우리가 직접 만들었지만, 실제 연동 대상인 외부 파트너의 게임서버 코드는 우리가 만들지 않는다. 검증을 받쳐주지 않는 상대는 결국 `X-API-Key` 단독 운영과 동일해진다. 여기에 실제 배포 환경에서는 TLS와 IP/PORT 화이트리스트로 두 시스템 간 연결을 이미 좁혀두는 것이 일반적이라, HMAC이 추가로 막아주는 잔여 위협("허용된 네트워크 안에서 TLS까지 뚫었지만 시크릿은 모르는 공격자")은 매우 좁다. 반면 스키마·SP·서비스 레이어 확장, raw body 바이트 일치, 클럭 동기화, 시크릿 별도 배포·보관 같은 새 실패 지점을 늘리는 비용은 크다고 판단했다.

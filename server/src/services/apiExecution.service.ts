@@ -13,14 +13,30 @@ import { decrypt } from '../utils/crypto';
  * 0이 아닌 값으로 내려주면 비즈니스 실패로 간주해 FAILED 처리하고 message를 error_message에 담는다.
  * 이 함수는 절대 throw하지 않는다 — 호출 실패를 예외로 전파하면 실행 이력이
  * PENDING(10) 또는 APPROVED(20) 상태에 영구적으로 갇히기 때문이다.
+ * 게임서버가 "누가 실행했는지"를 남길 수 있도록 X-GM-* 헤더를 함께 보낸다. 값은 인증된 세션과 실행 이력에서만
+ * 가져온다 — 요청자가 채우는 request_json은 본문으로만 나가므로 이 헤더를 바꿀 수 없다.
  * @param executionId 실행 이력 ID
  * @param url 호출 URL (api_base_url + endpoint)
  * @param body 요청 본문 (parsed object)
- * @param encryptedApiKey project.api_key 암호문 (미발급 시 null — 이 경우 헤더 없이 기존 동작 그대로 호출)
+ * @param encryptedApiKey project.api_key 암호문 (미발급 시 null — 이 경우 X-API-Key 헤더 없이 호출)
+ * @param requestUserId 실행을 요청한 사용자 user_id (승인 후 실행이어도 승인자가 아니라 원 요청자)
+ * @param approveUserId 승인자 user_id (승인 없이 즉시 실행이면 null — 이 경우 승인자 헤더를 보내지 않음)
  */
-async function callExternalApi(executionId: number, url: string, body: unknown, encryptedApiKey: string | null): Promise<void> {
+async function callExternalApi(
+  executionId: number,
+  url: string,
+  body: unknown,
+  encryptedApiKey: string | null,
+  requestUserId: number,
+  approveUserId: number | null,
+): Promise<void> {
   try {
-    const headers = encryptedApiKey ? { 'X-API-Key': decrypt(encryptedApiKey) } : undefined;
+    const headers: Record<string, string> = {
+      'X-GM-Operator-Id': String(requestUserId),
+      'X-GM-Execution-Id': String(executionId),
+      ...(approveUserId !== null && { 'X-GM-Approver-Id': String(approveUserId) }),
+      ...(encryptedApiKey && { 'X-API-Key': decrypt(encryptedApiKey) }),
+    };
     const response = await axios.post(url, body, { timeout: env.apiExecutionTimeoutMs, headers });
     const resultCode = response.data?.result;
     if (resultCode !== undefined && resultCode !== 0) {
@@ -66,7 +82,7 @@ export async function executeApi(
   const { api_base_url, api_key, is_immediate, ...execution } = row;
 
   if (is_immediate === 1) {
-    await callExternalApi(row.api_execution_id, api_base_url + row.endpoint, requestJson, api_key);
+    await callExternalApi(row.api_execution_id, api_base_url + row.endpoint, requestJson, api_key, requestUserId, null);
     return (await db.getApiExecution(row.api_execution_id, roleCode, requestUserId))!;
   }
 
@@ -162,7 +178,14 @@ export async function approveApiExecution(
     throw toAppError(ERROR_MAP.API_EXECUTION_NOT_FOUND);
 
   const { api_base_url, api_key, ...execution } = row;
-  await callExternalApi(executionId, api_base_url + execution.endpoint, JSON.parse(execution.request_json!), api_key);
+  await callExternalApi(
+    executionId,
+    api_base_url + execution.endpoint,
+    JSON.parse(execution.request_json!),
+    api_key,
+    execution.request_user_id,
+    approveUserId,
+  );
 
   return (await db.getApiExecution(executionId, callerRoleCode, approveUserId))!;
 }

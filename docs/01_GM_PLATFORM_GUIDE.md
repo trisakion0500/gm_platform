@@ -294,9 +294,14 @@ GM Platform이 등록된 API를 실행할 때, 여러분의 게임서버는 항�
 POST {API Base URL}{Endpoint}
 Content-Type: application/json
 X-API-Key: <발급받은 키>  # 키를 발급한 경우에만
+X-GM-Operator-Id: <실행 요청자 user_id>
+X-GM-Approver-Id: <승인자 user_id>  # 승인을 거쳐 실행된 경우에만
+X-GM-Execution-Id: <실행 이력 ID>
 
 Body: 5.4에서 등록한 Request 파라미터가 그대로 JSON으로 전달됨
 ```
+
+`X-GM-*` 헤더는 여러분의 게임서버가 "누가 실행한 요청인지"를 로그에 남길 때 쓰는 값입니다(쓰지 않으면 무시해도 됩니다). GM Platform이 로그인 정보와 실행 이력에서 직접 채우며, 운영자가 입력하는 Request 파라미터는 Body로만 전달되므로 이 헤더를 바꿀 수 없습니다. 게임서버도 실행자를 Body가 아니라 이 헤더에서만 읽어 주세요. 또한 이 헤더는 호출자를 인증하지 않으므로, 8.2의 X-API-Key 검증을 통과한 요청에서만 신뢰해야 합니다.
 
 응답은 아래 봉투(envelope) 형식을 지켜주셔야 GM Platform이 정상적으로 성공/실패를 판정하고 화면에 표시합니다.
 
