@@ -135,7 +135,7 @@ function GridResponseView({ responses, data, codeGroupMap }: ResponseViewProps) 
       dataSource={rows}
       rowKey={(_, index) => index ?? 0}
       pagination={false}
-      scroll={rows.length > 20 ? { y: 400 } : undefined}
+      scroll={{ x: 'max-content', ...(rows.length > 20 ? { y: 400 } : {}) }}
     />
   );
 }
@@ -329,7 +329,7 @@ function EditableGridResponseView({ apiId, apiName, responses, data, codeGroupMa
         dataSource={rows}
         pagination={false}
         rowClassName={(r) => (r._error ? 'editable-row-error' : '')}
-        scroll={rows.length > 20 ? { y: 400 } : undefined}
+        scroll={{ x: 'max-content', ...(rows.length > 20 ? { y: 400 } : {}) }}
       />
       <Button icon={<PlusOutlined />} onClick={() => setRows((prev) => [...prev, createEmptyRow(responses)])} style={{ marginTop: 8, marginRight: 8 }}>행 추가</Button>
       <Button icon={<DownloadOutlined />} onClick={handleDownloadExcel} style={{ marginTop: 8, marginRight: 8 }}>엑셀 다운로드</Button>
