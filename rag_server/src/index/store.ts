@@ -177,15 +177,15 @@ async function searchCollection(
   limit: number,
   filter?: Record<string, unknown>,
 ): Promise<Array<{ payload: Record<string, unknown>; score: number }>> {
-  const hits = await withSocketRetry(() =>
-    qdrantClient.search(alias, {
-      vector,
+  const { points } = await withSocketRetry(() =>
+    qdrantClient.query(alias, {
+      query: vector,
       limit,
       filter: filter as never,
       with_payload: true,
     }),
   );
-  return hits.map((hit) => ({ payload: (hit.payload ?? {}) as Record<string, unknown>, score: hit.score }));
+  return points.map((hit) => ({ payload: (hit.payload ?? {}) as Record<string, unknown>, score: hit.score }));
 }
 
 // ---------------------------------------------------------------------------------------------
