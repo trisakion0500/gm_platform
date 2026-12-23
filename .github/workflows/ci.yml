@@ -38,11 +38,18 @@ jobs:
         run: npm run build
 
   server-integration-test:
-    name: server 통합 테스트 (MySQL)
+    name: server 통합 테스트 (MySQL, Redis=${{ matrix.redis_enabled }})
     runs-on: ubuntu-latest
     # 정상 실행 시간은 로컬 기준 약 20초(701건) — MySQL 기동/스키마 적재/설치 시간을 넉넉히 감안해도
     # 15분이면 충분한 여유. 추후 테스트 수가 크게 늘면 조정 필요.
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      # 같은 701개 체크를 세션캐시/로그인리미터가 인메모리 폴백인 경로(false)와 Redis를 실제로
+      # 쓰는 경로(true) 양쪽으로 돌려 두 경로 모두 검증한다(README의 "Redis 경로 미검증" 문구는
+      # 이 매트릭스 추가로 더 이상 사실이 아니게 되어 함께 갱신 필요).
+      matrix:
+        redis_enabled: [false, true]
     services:
       # MySQL service container는 Linux 러너에서만 지원되어 ubuntu-latest를 쓴다.
       # 로컬 개발 환경(infra/mysql, server/.env 기준)과 동일하게 8.4로 버전을 고정한다.
@@ -54,6 +61,20 @@ jobs:
           - 3306:3306
         options: >-
           --health-cmd="mysqladmin ping -h127.0.0.1 -pyour_ci_db_password"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=10
+      # redis_enabled=false 매트릭스 레그에서도 그냥 띄워둔다 — GH Actions services는 matrix 조건부
+      # 생성이 안 되고, alpine 이미지라 기동 비용이 미미해 굳이 분기할 필요가 없다.
+      # 로컬(infra/redis)은 --requirepass로 비밀번호를 걸지만, GH Actions services는 docker-compose의
+      # command: 같은 커스텀 entrypoint 인자를 못 받아(options는 health-check 등 docker create 플래그 전용)
+      # 비밀번호 없이 띄운다 — 어차피 CI 더미 환경이라 인증 자체를 검증 대상으로 보지 않는다.
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
           --health-interval=5s
           --health-timeout=3s
           --health-retries=10
@@ -83,9 +104,9 @@ jobs:
       # 브루트포스 방지 리미터에 걸려 중간에 40001(요청 과다)로 전부 실패한다. 로컬 개발자 .env도
       # 동일한 이유로 이 값을 크게 풀어두고 테스트를 돌리는 것과 같은 조치.
       LOGIN_RATE_LIMIT_MAX: "1000"
-      # 이번 CI에서는 REDIS_ENABLED=false로 간다 — 인메모리 폴백 경로만 검증되고, Redis 연동 경로는
-      # 이 워크플로에서 검증되지 않는다(README에 동일하게 명시).
-      REDIS_ENABLED: "false"
+      REDIS_ENABLED: ${{ matrix.redis_enabled }}
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6379"
       # rag_server 연동(doc-search/api-search/log-audit-search)은 CI에서 제외 — 아래 테스트 스텝에서
       # -SkipRagTests로 해당 섹션 자체를 건너뛴다.
       RAG_ENABLED: "false"
