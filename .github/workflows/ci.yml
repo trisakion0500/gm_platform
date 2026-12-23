@@ -124,6 +124,13 @@ jobs:
           mysql -h127.0.0.1 -P3306 -uroot gm_platform_log < database_log/functions/all_functions_log.sql
           mysql -h127.0.0.1 -P3306 -uroot gm_platform_log < database_log/procedures/all_procedures_log.sql
 
+      - name: 시드 계정 phone_number 재암호화 (CI 더미 ENCRYPTION_KEY 기준)
+        # all_tables.sql에 시드된 sa/dev/apv/op(user_id 1~4)의 phone_number는 실제 개발 환경의
+        # ENCRYPTION_KEY로 암호화된 채 커밋돼 있어, CI의 더미 키로는 복호화가 실패한다(bad decrypt).
+        # 이 상황을 위해 이미 만들어져 있는 스크립트(server/src/scripts/fixSeedPhone.ts)를 그대로 재사용.
+        working-directory: server
+        run: npm run fix-seed-phone
+
       - name: server 기동 (백그라운드)
         working-directory: server
         run: |
