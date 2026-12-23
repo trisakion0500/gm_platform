@@ -79,6 +79,10 @@ jobs:
       ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
       LOG_DEBUG_ERRORS: "false"
       SWAGGER_ENABLED: "false"
+      # api_test.ps1 한 번 실행에 로그인 호출이 수십 회(약 47회) 발생 — 기본값(900000ms당 10회)로는
+      # 브루트포스 방지 리미터에 걸려 중간에 40001(요청 과다)로 전부 실패한다. 로컬 개발자 .env도
+      # 동일한 이유로 이 값을 크게 풀어두고 테스트를 돌리는 것과 같은 조치.
+      LOGIN_RATE_LIMIT_MAX: "1000"
       # 이번 CI에서는 REDIS_ENABLED=false로 간다 — 인메모리 폴백 경로만 검증되고, Redis 연동 경로는
       # 이 워크플로에서 검증되지 않는다(README에 동일하게 명시).
       REDIS_ENABLED: "false"
