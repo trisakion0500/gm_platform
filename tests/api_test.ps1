@@ -1,6 +1,12 @@
 ﻿# ============================================================
 # GM Platform API 전체 테스트
 # ============================================================
+# -SkipRagTests: RAG_ENABLED=false 환경(예: CI)에서 14B/14C/14D(rag_server 연동) 섹션을 건너뛴다.
+# 기본값 false라 로컬 기본 실행 동작(전체 섹션 실행)은 그대로 유지된다.
+param(
+  [switch]$SkipRagTests,
+  [int]$RequestTimeoutSec = 15
+)
 $BASE = "http://localhost:3000/api"
 $PASS = 0
 $FAIL = 0
@@ -10,15 +16,24 @@ function Req($method, $path, $body = $null, $token = $null) {
   $headers = @{ "Content-Type" = "application/json" }
   if ($token) { $headers["Authorization"] = "Bearer $token" }
   try {
-    $p = @{ Method = $method; Uri = "$BASE$path"; Headers = $headers; ErrorAction = "Stop" }
+    $p = @{ Method = $method; Uri = "$BASE$path"; Headers = $headers; ErrorAction = "Stop"; TimeoutSec = $RequestTimeoutSec }
     if ($body) { $p["Body"] = ($body | ConvertTo-Json -Depth 10) }
     return Invoke-RestMethod @p
   } catch {
     $msg = $_.ErrorDetails.Message
     if ($msg) {
+      # 응답은 받았다(4xx/5xx여도 서버는 살아있음) — JSON이 아니면(예: 라우트 미매칭 시 Express 기본
+      # 404 HTML) 기존처럼 result=-1로 폴백해 Check()가 기대값과 비교해 FAIL 처리하게 둔다.
       try { return $msg | ConvertFrom-Json } catch {}
+      return [PSCustomObject]@{ result = -1; message = $_.Exception.Message }
     }
-    return [PSCustomObject]@{ result = -1; message = $_.Exception.Message }
+    # ErrorDetails.Message가 아예 없다는 건 HTTP 응답 자체를 못 받았다는 뜻(연결 거부/타임아웃 등 네트워크
+    # 레벨 실패) — 서버 프로세스가 죽었을 가능성이 높으므로, 나머지 수백 개 체크를 의미 없이 계속 돌리는
+    # 대신 즉시 중단한다. CI 워크플로가 이 종료코드를 보고 서버 로그를 출력한다.
+    Write-Host ""
+    Write-Host "[FATAL] 서버 응답 없음 — 요청 실패: $method $path ($($_.Exception.Message))" -ForegroundColor Red
+    Write-Host "  서버 프로세스가 중단되었거나 타임아웃된 것으로 보여 테스트를 즉시 종료합니다." -ForegroundColor Red
+    exit 1
   }
 }
 
@@ -1208,6 +1223,10 @@ Check "감사로그 단건 - SUPER_ADMIN B 정상 #1" (Req GET /log-audits/$LOG_
 Check "감사로그 단건 - SUPER_ADMIN B 정상 #2" (Req GET /log-audits/$LOG_B_ID $null $TOKEN)
 Check "감사로그 단건 - SUPER_ADMIN B 정상 #3" (Req GET /log-audits/$LOG_B_ID $null $TOKEN)
 
+if ($SkipRagTests) {
+  Write-Host ""
+  Write-Host "  (SkipRagTests — 14B/14C/14D DOC SEARCH/API SEARCH/LOG AUDIT SEARCH 섹션 스킵: RAG_ENABLED=false 환경)" -ForegroundColor Yellow
+} else {
 # ============================================================
 # 14B. DOC SEARCH (rag_server 연동 — rag_server(3200) 기동 + server RAG_ENABLED=true 전제)
 # ============================================================
@@ -1463,6 +1482,7 @@ $logSearchNarrowCompany2 = Req GET "/log-audit-search?q=$LOG_SEARCH_CODE_A&top_k
 CheckLogSearchContains "감사로그 검색 - company_id 좁히기(CID) A 포함 #2" $logSearchNarrowCompany2 $LOG_A_ID $true
 $logSearchNarrowCompany3 = Req GET "/log-audit-search?q=$LOG_SEARCH_CODE_A&top_k=20&company_id=$CID" $null $TOKEN
 CheckLogSearchContains "감사로그 검색 - company_id 좁히기(CID) A 포함 #3" $logSearchNarrowCompany3 $LOG_A_ID $true
+} # end if (-not $SkipRagTests)
 
 # ============================================================
 # 15. AUTH - 비밀번호 변경 / 로그아웃
@@ -1512,3 +1532,8 @@ Write-Host "  PASS : $PASS" -ForegroundColor Green
 Write-Host "  FAIL : $FAIL" -ForegroundColor $(if ($FAIL -eq 0) { "Green" } else { "Red" })
 Write-Host "  TOTAL: $($PASS + $FAIL)"
 Write-Host "================================================================" -ForegroundColor Cyan
+
+if ($FAIL -gt 0) {
+  exit 1
+}
+exit 0
