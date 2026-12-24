@@ -23,7 +23,7 @@
     "ioredis": "6.0.0",
     "jsonwebtoken": "9.0.3",
     "log4js": "6.9.1",
-    "mysql2": "3.25.0",
+    "mysql2": "3.27.0",
     "node-cron": "^4.6.0",
     "swagger-jsdoc": "6.2.8",
     "swagger-ui-express": "4.6.3",
