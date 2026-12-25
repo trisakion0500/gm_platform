@@ -9,7 +9,7 @@
     "locale": "ko",
     "repository": {
       "url": "https://github.com/trisakion0500/gm_platform.git",
-      "revision": "0a6ddd196a3fc5ae004f6faae6c1be289655feb0"
+      "revision": "74ae5adbf187a3e680b726c4ddce21cf69c79b02"
     }
   },
   "components": [
@@ -23,8 +23,10 @@
     { "id": "server", "type": "backend", "label": "GM Platform server/", "sublabel": "Express :3000", "pos": [580, 160], "size": [200, 100], "sources": [{ "path": "server/src/app.ts", "line": 17 }, { "path": "server/src/app.ts", "line": 82 }] },
 
     { "id": "redis", "type": "database", "label": "Redis", "sublabel": "세션캐시 · 로그인리미터 · 참조캐시", "tag": "REDIS_ENABLED 폴백", "pos": [590, 22], "size": [180, 78], "sources": [{ "path": "server/src/config/redis.ts", "line": 9, "end_line": 16 }] },
-    { "id": "mysql_main", "type": "database", "label": "MySQL", "sublabel": "gm_platform (메인 DB)", "pos": [590, 320], "size": [180, 60], "sources": [{ "path": "server/src/config/db.ts", "line": 7, "end_line": 20 }] },
-    { "id": "mysql_log", "type": "database", "label": "MySQL", "sublabel": "gm_platform_log (감사로그)", "tag": "물리적으로 분리된 DB, 별도 pool", "pos": [590, 420], "size": [180, 78], "sources": [{ "path": "server/src/config/db.ts", "line": 26, "end_line": 38 }] },
+    { "id": "mysql_main", "type": "database", "label": "MySQL", "sublabel": "gm_platform (메인 DB)", "tag": "항상 TLS 접속", "pos": [590, 320], "size": [180, 60], "sources": [{ "path": "server/src/config/db.ts", "line": 20, "end_line": 36 }] },
+    { "id": "mysql_log", "type": "database", "label": "MySQL", "sublabel": "gm_platform_log (감사로그)", "tag": "물리적으로 분리된 DB, 별도 pool · 항상 TLS", "pos": [590, 420], "size": [180, 78], "sources": [{ "path": "server/src/config/db.ts", "line": 40, "end_line": 52 }] },
+
+    { "id": "anthropic", "type": "external", "label": "Claude API", "sublabel": "Anthropic", "tag": "자연어→실행요청 초안 생성", "pos": [900, 22], "size": [180, 70], "sources": [{ "path": "server/src/services/apiRequestGen.service.ts", "line": 22, "end_line": 32 }, { "path": "server/src/routes/api.ts", "line": 520 }] },
 
     { "id": "rag_server", "type": "backend", "label": "rag_server", "sublabel": "문서/API정의/감사로그 검색", "pos": [900, 175], "size": [180, 70], "sources": [{ "path": "rag_server/src/app.ts", "line": 13 }, { "path": "rag_server/src/app.ts", "line": 26 }] },
     { "id": "qdrant", "type": "database", "label": "Qdrant", "sublabel": "벡터 DB", "pos": [1150, 180], "size": [150, 60], "sources": [{ "path": "rag_server/src/config/qdrant.ts", "line": 7, "end_line": 11 }] },
@@ -44,6 +46,8 @@
     { "id": "server-to-mysql-main", "from": "server", "to": "mysql_main", "label": "SP 호출", "fromSide": "bottom", "toSide": "top" },
     { "id": "server-to-mysql-log", "from": "server", "to": "mysql_log", "label": "SP 호출(별도 pool)", "fromSide": "bottom", "toSide": "right", "via": [[680, 305], [800, 305], [800, 459]] },
 
+    { "id": "server-to-anthropic", "from": "server", "to": "anthropic", "label": "generate-request", "fromSide": "top", "toSide": "left" },
+
     { "id": "server-to-rag", "from": "server", "to": "rag_server", "label": "프록시 HTTP", "variant": "emphasis", "fromSide": "right", "toSide": "left" },
     { "id": "rag-to-server-pull", "from": "rag_server", "to": "server", "label": "백필 GET /internal/*", "variant": "dashed", "fromSide": "top", "toSide": "top", "via": [[990, 110], [680, 110]] },
     { "id": "rag-to-qdrant", "from": "rag_server", "to": "qdrant", "label": "벡터 검색", "fromSide": "right", "toSide": "left" },
@@ -52,6 +56,7 @@
   "cards": [
     { "dot": "cyan", "title": "독립된 입구", "items": ["client/(브라우저)와 mcp_server_dev/pc는 서로 호출 관계가 없다", "셋 다 GM Platform server/를 호출하는 쪽 — server/가 MCP 서버를 호출하지 않는다"] },
     { "dot": "emerald", "title": "mcp_server_dev vs pc", "items": ["dev: Claude Code 콘솔(CLI)용, tool 13개(실행·승인 10 + RAG검색 3)", "pc: Claude 데스크탑 앱용, dev와 동일 13개 + admin CRUD 20개 = 33개(SUPER_ADMIN 회사/프로젝트/사용자 관리)"] },
-    { "dot": "rose", "title": "분리된 데이터 계층", "items": ["메인 DB(gm_platform)와 감사로그 DB(gm_platform_log)는 물리적으로 분리된 별도 커넥션 풀", "Redis는 REDIS_ENABLED=false면 캐시 없이 직접 조회로 폴백", "rag_server는 양방향 연동 — server가 아웃박스로 밀어넣고(검색 프록시도 겸함), rag_server는 GET /internal/*로 전체 스냅샷을 직접 당겨와 자가치유(백필)한다"] }
+    { "dot": "rose", "title": "분리된 데이터 계층", "items": ["메인 DB(gm_platform)와 감사로그 DB(gm_platform_log)는 물리적으로 분리된 별도 커넥션 풀", "두 DB 모두 항상 TLS로 접속 — CA를 주면 서버 인증서까지 검증, 루프백이 아닌 호스트는 CA 없이는 기동이 막힌다", "Redis는 REDIS_ENABLED=false면 캐시 없이 직접 조회로 폴백", "rag_server는 양방향 연동 — server가 아웃박스로 밀어넣고(검색 프록시도 겸함), rag_server는 GET /internal/*로 전체 스냅샷을 직접 당겨와 자가치유(백필)한다"] },
+    { "dot": "amber", "title": "민감정보·외부 LLM 호출", "items": ["phone_number 등 민감 필드는 AES-256-GCM으로 암호화해 저장한다(server/src/utils/crypto.ts)", "generate-request는 자연어를 Claude API로 보내 실행 요청 초안만 만든다 — 결과는 신뢰하지 않고, 저장·실행 없이 값만 반환해 사용자가 확인한 뒤 execute로 직접 실행해야 한다"] }
   ]
 }
