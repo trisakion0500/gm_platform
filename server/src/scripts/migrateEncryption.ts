@@ -23,6 +23,28 @@ function legacyDecrypt(cipherText: string): string {
   return Buffer.concat([decipher.update(encrypted), decipher.final()]).toString('utf8');
 }
 
+const API_KEY_HEX_PATTERN = /^[0-9a-f]{64}$/;
+// 제어문자 또는 Buffer.toString('utf8')이 깨진 바이트를 치환할 때 남기는 U+FFFD — 틀린 키/오프셋으로
+// 복호화됐을 때 결과가 "그럴듯한 문자열"로 보여도 실제로는 깨진 값일 수 있어, 형식 자체가 아니라
+// 내용에 섞인 신호로 이를 감지한다.
+const BROKEN_TEXT_PATTERN = /[\x00-\x1F\x7F\uFFFD]/;
+const PHONE_NUMBER_MAX_LENGTH = 20; // auth.controller.ts/user.controller.ts와 동일한 제한
+
+/**
+ * 구버전 값을 legacyDecrypt()로 복호화만 성공했다고 해서 그 결과가 실제로 믿을 수 있는 평문이라는
+ * 보장은 없다(키가 바뀌었거나 다른 컬럼의 암호문이 섞여 들어온 경우, AES-256-CBC는 AAD/인증 태그가
+ * 없어 "엉뚱한 평문처럼 보이는 바이트열"로 조용히 복호화될 수 있다) — 그래서 컬럼별 기대 형식까지
+ * 한 번 더 확인한다.
+ * @param target 마이그레이션 대상 컬럼 정의
+ * @param plainText legacyDecrypt()가 반환한 복호화 결과
+ * @returns 기대한 형식이면 true
+ */
+function isValidLegacyPlainText(target: MigrationTarget, plainText: string): boolean {
+  if (target.valueColumn === 'api_key')
+    return API_KEY_HEX_PATTERN.test(plainText);
+  return plainText.length > 0 && plainText.length <= PHONE_NUMBER_MAX_LENGTH && !BROKEN_TEXT_PATTERN.test(plainText);
+}
+
 /**
  * 마이그레이션 대상 하나를 기술한다(테이블/컬럼명은 이 배열에만 고정돼 있는 내부 상수이지 외부
  * 입력이 아니다 — SQL에 그대로 꽂아 넣어도 인젝션 경로가 아니다).
@@ -55,11 +77,14 @@ interface CollectResult {
 }
 
 /**
- * 변경 없이 테이블을 스캔해 구버전(AES-256-CBC) 값/이미 v2인 값/NULL(건너뜀)을 분류하고,
- * 구버전 값은 전부 복호화를 시도한다 — 쓰기는 전혀 하지 않는다(dry-run이든 apply든 이 단계는 동일).
+ * 변경 없이 테이블을 스캔해 구버전(AES-256-CBC) 값/이미 v2인 값/NULL(건너뜀)을 분류한다 — 쓰기는
+ * 전혀 하지 않는다(dry-run이든 apply든 이 단계는 동일).
+ * 구버전 값은 복호화 성공 여부뿐 아니라 isValidLegacyPlainText()로 평문 형식까지 확인하고,
+ * v2 값도 겉보기엔 "v2:" 접두어가 있다는 이유만으로 안심하지 않고 실제로 해당 AAD로 복호화해본다 —
+ * 둘 다 실패하면 같은 decryptFailures 버킷에 담아(어느 쪽이었는지는 구분하지 않음) 전체 중단시킨다.
  * @author trisakion
  * @param pool DB 커넥션 풀
- * @returns legacyRows(복호화까지 성공한 구버전 행) / decryptFailures(복호화 실패 ID 목록) / 분류 건수
+ * @returns legacyRows(검증까지 통과한 구버전 행) / decryptFailures(복호화·형식 검증 실패 ID 목록) / 분류 건수
  */
 async function collectLegacyRows(pool: Pool): Promise<CollectResult> {
   const legacyRows: LegacyRow[] = [];
@@ -79,15 +104,24 @@ async function collectLegacyRows(pool: Pool): Promise<CollectResult> {
         skippedNull++;
         continue;
       }
+
       if (value.startsWith('v2:')) {
-        alreadyV2++;
+        try {
+          decrypt(value, target.aad(id));
+          alreadyV2++;
+        } catch {
+          // 평문/암호문/키는 절대 로그에 남기지 않는다 — 어떤 행이 실패했는지(테이블+ID)만 기록
+          decryptFailures.push({ target: target.table, id });
+        }
         continue;
       }
+
       try {
         const plainText = legacyDecrypt(value);
+        if (!isValidLegacyPlainText(target, plainText))
+          throw new Error('legacy plaintext failed format check');
         legacyRows.push({ target, id, legacyCipher: value, plainText });
       } catch {
-        // 평문/암호문/키는 절대 로그에 남기지 않는다 — 어떤 행이 실패했는지(테이블+ID)만 기록
         decryptFailures.push({ target: target.table, id });
       }
     }
@@ -95,67 +129,24 @@ async function collectLegacyRows(pool: Pool): Promise<CollectResult> {
   return { legacyRows, decryptFailures, alreadyV2, skippedNull };
 }
 
-/**
- * 구버전 행 하나를 v2(AES-256-GCM)로 재암호화해 저장한다. 트랜잭션 안에서 SELECT ... FOR UPDATE로
- * 다시 읽어 collectLegacyRows 시점과 같은 값인지 확인하고, UPDATE의 WHERE절에도 그 값을 조건으로 넣어
- * affectedRows가 1이 아니면(다른 프로세스가 그 사이 값을 바꿨으면) 롤백한다 — 서버는 중지된 상태로
- * 돌리는 것을 전제하므로 정상적으로는 발생하지 않아야 하는 방어선이다.
- * @author trisakion
- * @param pool DB 커넥션 풀
- * @param row collectLegacyRows가 반환한, 복호화까지 확인된 구버전 행
- * @returns 'migrated'(정상 반영) 또는 'concurrent-skip'(그 사이 값이 바뀌어 건너뜀 — 재실행 필요)
- */
-async function migrateRow(pool: Pool, row: LegacyRow): Promise<'migrated' | 'concurrent-skip'> {
-  const conn = await pool.getConnection();
-  try {
-    await conn.beginTransaction();
-
-    const [[current]] = await conn.query<RowDataPacket[]>(
-      `SELECT \`${row.target.valueColumn}\` AS value, \`updated_at\` AS updated_at FROM \`${row.target.table}\` WHERE \`${row.target.idColumn}\` = ? FOR UPDATE`,
-      [row.id],
-    );
-    if (!current || current.value !== row.legacyCipher) {
-      await conn.rollback();
-      return 'concurrent-skip';
-    }
-
-    const aad = row.target.aad(row.id);
-    const newCipher = encrypt(row.plainText, aad);
-    // 저장 전 재검증 — crypto 로직 결함으로 암호문이 틀어지는 경우를 커밋 전에 걸러낸다
-    if (decrypt(newCipher, aad) !== row.plainText)
-      throw new Error(`Re-encrypt verification mismatch (${row.target.table}:${row.id})`);
-
-    const [result] = await conn.query(
-      `UPDATE \`${row.target.table}\` SET \`${row.target.valueColumn}\` = ?, \`updated_at\` = ? WHERE \`${row.target.idColumn}\` = ? AND \`${row.target.valueColumn}\` = ?`,
-      [newCipher, current.updated_at, row.id, row.legacyCipher],
-    );
-    if ((result as { affectedRows: number }).affectedRows !== 1) {
-      await conn.rollback();
-      return 'concurrent-skip';
-    }
-
-    await conn.commit();
-    return 'migrated';
-  } catch (err) {
-    await conn.rollback();
-    throw err;
-  } finally {
-    conn.release();
-  }
-}
-
 export interface MigrationReport {
   alreadyV2: number;
   skippedNull: number;
   candidates: number;
   migrated: number;
-  concurrentSkipped: { target: string; id: number }[];
 }
 
 /**
  * user.phone_number / project.api_key를 AES-256-CBC(구버전)에서 AES-256-GCM(v2)으로 마이그레이션한다.
- * apply=false(dry-run)면 분류만 하고 아무것도 쓰지 않는다. 복호화 실패 행이 하나라도 있으면 apply 여부와
- * 무관하게 즉시 예외를 던지고 아무것도 바꾸지 않는다 — 부분적으로만 마이그레이션된 상태를 만들지 않기 위함.
+ * apply=false(dry-run)면 분류만 하고 아무것도 쓰지 않는다. 복호화·형식 검증 실패 행이 하나라도 있으면
+ * apply 여부와 무관하게 즉시 예외를 던지고 아무것도 바꾸지 않는다.
+ * apply=true면 대상 전체를 단 하나의 트랜잭션으로 처리한다 — 행마다 SELECT ... FOR UPDATE로 다시 읽어
+ * collectLegacyRows 시점과 같은 값인지 확인하고, UPDATE의 WHERE절에도 그 값을 조건으로 넣어
+ * affectedRows가 1이 아니면(collectLegacyRows 이후 트랜잭션을 열기 전 사이에 다른 세션이 값을 바꿨으면)
+ * 그 자리에서 즉시 예외를 던져 트랜잭션 전체를 롤백한다 — 서버는 중지된 상태로 돌리는 것을 전제하므로
+ * 정상적으로는 발생하지 않아야 하는 방어선이고, 발생하면 "일부만 바뀐" 상태를 만들지 않고 전부 되돌린다
+ * (행별로 독립된 트랜잭션을 쓰던 이전 설계는 한 행의 동시 수정이 다른 행까지 막지 못했다 — 이를 막기 위해
+ * 전체를 하나의 트랜잭션으로 묶었다). 호출부(main())는 이 예외를 잡아 종료 코드 1로 끝낸다.
  * 이미 v2인 값은 건너뛰므로 여러 번 실행해도 안전하다(멱등).
  * raw SQL을 직접 쓰는 이유: 이 테이블들의 기존 SP(SP_UPDATE_USER/SP_ISSUE_PROJECT_API_KEY 등)는
  * 호출자 권한 재검증·낙관적 동시성 가드(api_base_url 일치 등)·감사로그 기록까지 포함된 "업무 액션"
@@ -170,7 +161,7 @@ export async function runMigration(pool: Pool, apply: boolean): Promise<Migratio
   const { legacyRows, decryptFailures, alreadyV2, skippedNull } = await collectLegacyRows(pool);
   if (decryptFailures.length > 0) {
     const ids = decryptFailures.map((f) => `${f.target}:${f.id}`).join(', ');
-    throw new Error(`복호화 실패 — 아무것도 변경하지 않았습니다. 대상: ${ids}`);
+    throw new Error(`복호화 또는 형식 검증 실패 — 아무것도 변경하지 않았습니다. 대상: ${ids}`);
   }
 
   const report: MigrationReport = {
@@ -178,20 +169,45 @@ export async function runMigration(pool: Pool, apply: boolean): Promise<Migratio
     skippedNull,
     candidates: legacyRows.length,
     migrated: 0,
-    concurrentSkipped: [],
   };
 
-  if (!apply)
+  if (!apply || legacyRows.length === 0)
     return report;
 
-  for (const row of legacyRows) {
-    const outcome = await migrateRow(pool, row);
-    if (outcome === 'migrated')
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    for (const row of legacyRows) {
+      const [[current]] = await conn.query<RowDataPacket[]>(
+        `SELECT \`${row.target.valueColumn}\` AS value, \`updated_at\` AS updated_at FROM \`${row.target.table}\` WHERE \`${row.target.idColumn}\` = ? FOR UPDATE`,
+        [row.id],
+      );
+      if (!current || current.value !== row.legacyCipher)
+        throw new Error(`동시 수정 감지 — 전체 롤백 (${row.target.table}:${row.id})`);
+
+      const aad = row.target.aad(row.id);
+      const newCipher = encrypt(row.plainText, aad);
+      // 저장 전 재검증 — crypto 로직 결함으로 암호문이 틀어지는 경우를 커밋 전에 걸러낸다
+      if (decrypt(newCipher, aad) !== row.plainText)
+        throw new Error(`Re-encrypt verification mismatch (${row.target.table}:${row.id})`);
+
+      const [result] = await conn.query(
+        `UPDATE \`${row.target.table}\` SET \`${row.target.valueColumn}\` = ?, \`updated_at\` = ? WHERE \`${row.target.idColumn}\` = ? AND \`${row.target.valueColumn}\` = ?`,
+        [newCipher, current.updated_at, row.id, row.legacyCipher],
+      );
+      if ((result as { affectedRows: number }).affectedRows !== 1)
+        throw new Error(`동시 수정 감지 — 전체 롤백 (${row.target.table}:${row.id})`);
+
       report.migrated++;
-    else
-      report.concurrentSkipped.push({ target: row.target.table, id: row.id });
+    }
+    await conn.commit();
+    return report;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
   }
-  return report;
 }
 
 async function main(): Promise<void> {
@@ -204,11 +220,6 @@ async function main(): Promise<void> {
     return;
   }
   console.log(`마이그레이션 완료: ${report.migrated}건 변경`);
-  if (report.concurrentSkipped.length > 0) {
-    console.log(
-      `동시 수정으로 건너뜀(재실행 필요): ${report.concurrentSkipped.map((s) => `${s.target}:${s.id}`).join(', ')}`,
-    );
-  }
 }
 
 // 이 모듈은 CLI 진입점이자 server-integration-test CI job에서 import하는 테스트 대상이기도 하다 —

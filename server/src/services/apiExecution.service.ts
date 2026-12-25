@@ -19,21 +19,26 @@ import { decrypt } from '../utils/crypto';
  * @param url 호출 URL (api_base_url + endpoint)
  * @param body 요청 본문 (parsed object)
  * @param encryptedApiKey project.api_key 암호문 (미발급 시 null — 이 경우 X-API-Key 헤더 없이 호출)
- * @param projectId api_key 복호화 AAD("project.api_key:{project_id}")에 쓰이는 소속 프로젝트 ID. encryptedApiKey가 있는데 이 값이
- *        없으면 SP_CREATE_API_EXECUTION/SP_APPROVE_API_EXECUTION이 project_id를 반환하지 않는 구버전이라는 뜻이라 즉시 FAILED 처리한다
+ * @param projectId api_key 복호화 AAD("project.api_key:{project_id}")에 쓰이는 소속 프로젝트 ID. encryptedApiKey가 있는데
+ *        이 값이 null/undefined면(SP_CREATE_API_EXECUTION/SP_APPROVE_API_EXECUTION이 project_id를 반환하지 않는 구버전 —
+ *        DB 드라이버는 SELECT에 없는 컬럼을 null이 아니라 아예 undefined로 내려준다) 즉시 FAILED 처리한다
  * @param requestUserId 실행을 요청한 사용자 user_id (승인 후 실행이어도 승인자가 아니라 원 요청자)
  * @param approveUserId 승인자 user_id (승인 없이 즉시 실행이면 null — 이 경우 승인자 헤더를 보내지 않음)
  */
-async function callExternalApi(
+export async function callExternalApi(
   executionId: number,
   url: string,
   body: unknown,
   encryptedApiKey: string | null,
-  projectId: number | null,
+  projectId: number | null | undefined,
   requestUserId: number,
   approveUserId: number | null,
 ): Promise<void> {
-  if (encryptedApiKey !== null && projectId === null) {
+  // == null은 null/undefined 둘 다 잡는다 — 구버전 SP가 project_id 컬럼 자체를 반환하지 않으면
+  // row 객체에 그 프로퍼티가 없어 undefined가 되지, SP_APPROVE_API_EXECUTION 미존재 분기처럼
+  // null이 되는 게 아니다. === null만 검사하면 이 구버전 경로를 그대로 통과시켜 복호화가 깨진 AAD로
+  // 시도되고 만다.
+  if (encryptedApiKey !== null && projectId == null) {
     logger.error(
       `callExternalApi(execution ${executionId}): api_key is set but project_id is missing — ` +
       `SP_CREATE_API_EXECUTION/SP_APPROVE_API_EXECUTION must be redeployed with the AES-256-GCM migration (project_id in final SELECT)`,
