@@ -74,7 +74,7 @@ rag_server는 GM Platform의 스키마를 모르는 별도 프로세스다(MSA �
 
 ```
 rag_server/
-├── .env / .env.example        # PORT, EMBEDDING_MODEL, QDRANT_URL, QDRANT_API_KEY, QDRANT_COLLECTION, RAG_API_KEY, DB_HOST/PORT/USER/PASSWORD/NAME
+├── .env / .env.example        # PORT, EMBEDDING_MODEL, QDRANT_URL, QDRANT_API_KEY, QDRANT_COLLECTION, RAG_API_KEY, DB_HOST/PORT/USER/PASSWORD/NAME/SSL_CA
 ├── package.json                 # express, @xenova/transformers, @qdrant/js-client-rest, log4js, dotenv, mysql2
 ├── tsconfig.json
 ├── data/                        # gitignore 대상 (index-manifest.json — 파일별 SHA-256 해시)
@@ -253,6 +253,7 @@ Claude Code CLI뿐 아니라 Claude 데스크탑 앱의 MCP 커넥터로도 동�
 | `RAG_BOOT_RETRY_MAX_MS` | 부팅 시 모델 로딩+재인덱싱(`warmUp`/`reindexIfChanged`) 재시도 최대 누적 시간(ms, §3.5) | `60000` |
 | `RAG_API_KEY` | `X-API-Key` 헤더 검증값. 미설정 시 검증 스킵(로컬 개발용) — 실사용 전 반드시 설정 | — |
 | `DB_HOST`/`DB_PORT`/`DB_USER`/`DB_PASSWORD`/`DB_NAME` | GM Platform 본체(`server/`)와 동일한 MySQL 접속 정보 — 재인덱싱 상호배제용 advisory lock(`SP_LOCK_ACQUIRE`/`SP_LOCK_RELEASE`)만 재사용, rag_server 전용 테이블 없음 | — (전부 필수) |
+| `DB_SSL_CA` | DB 접속은 항상 TLS(mysql2 3.27부터 비TLS 접속에서 `caching_sha2_password` 전체 인증에 필요한 서버 공개키 조회가 기본으로 막힘) — CA 경로를 주면 서버 인증서 체인을 검증한다. `DB_HOST`가 루프백(localhost/127.0.0.1/::1)이면 생략 가능(암호화만), 아니면 기동이 막힌다 | — |
 
 ---
 
