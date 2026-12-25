@@ -30,3 +30,10 @@ rag_server/data/
 
 # archify 작업 폴더 (완성본은 docs/diagrams/에 별도 보관)
 .archify/
+
+# archify 산출물(HTML)은 보관하되, 각종 영수증·검증 산출물엔 로컬 PC 경로가 남아 제외
+docs/diagrams/*.delivery.json
+docs/diagrams/*.finalize.json
+docs/diagrams/*.finalize-summary.json
+docs/diagrams/*.browser-check.json
+docs/diagrams/.visual-check-*/
