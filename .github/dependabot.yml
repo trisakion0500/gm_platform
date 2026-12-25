@@ -4,10 +4,16 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: npm
     directory: /server
     schedule:
       interval: weekly
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
     ignore:
       # 런타임이 Node 22라 타입도 22를 유지. Node를 올릴 때 함께 해제
       - dependency-name: "@types/node"
@@ -16,19 +22,38 @@ updates:
     directory: /client
     schedule:
       interval: weekly
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
+    ignore:
+      # antd 6은 화면 전체에 영향 — 별도로 검토 후 수동으로 올린다
+      - dependency-name: "antd"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /rag_server
     schedule:
       interval: weekly
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: npm
     directory: /test_game_server
     schedule:
       interval: weekly
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: npm
     directory: /mcp_server_dev
     schedule:
       interval: weekly
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
   - package-ecosystem: npm
     directory: /mcp_server_pc
     schedule:
       interval: weekly
+    groups:
+      minor-patch:
+        update-types: ["minor", "patch"]
