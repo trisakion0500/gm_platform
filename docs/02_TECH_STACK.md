@@ -22,7 +22,7 @@
 
 | 항목          | 결정                  |
 | ------------- | --------------------- |
-| Framework     | React 18 + TypeScript |
+| Framework     | React 19 + TypeScript |
 | Build         | Vite                  |
 | UI 컴포넌트   | Ant Design (antd)     |
 | 폼 상태 관리  | Ant Design Form (antd `Form`, 일부 컴포넌트는 react-hook-form) |
