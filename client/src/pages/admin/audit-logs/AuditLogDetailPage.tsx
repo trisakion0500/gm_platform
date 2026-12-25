@@ -55,7 +55,7 @@ function AuditLogDetailPage() {
   return (
     <>
       <PageHeader title="감사 로그 상세" extra={<Button onClick={() => navigate('/admin/audit-logs')}>목록으로</Button>} />
-      <Descriptions bordered column={2} labelStyle={{ width: 140 }} style={{ marginBottom: 16 }}>
+      <Descriptions bordered column={2} styles={{ label: { width: 140 } }} style={{ marginBottom: 16 }}>
         <Descriptions.Item label="로그ID">{log.log_audit_id}</Descriptions.Item>
         <Descriptions.Item label="테이블">{TABLE_NAME_LABEL[log.table_name] ?? log.table_name}</Descriptions.Item>
         <Descriptions.Item label="작업유형">

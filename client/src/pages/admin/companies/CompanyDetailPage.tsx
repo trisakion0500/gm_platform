@@ -149,7 +149,7 @@ function CompanyDetailPage() {
           </Space>
         }
       />
-      <Descriptions bordered column={1} labelStyle={{ width: 160 }}>
+      <Descriptions bordered column={1} styles={{ label: { width: 160 } }}>
         <Descriptions.Item label="회사코드">{company.company_code}</Descriptions.Item>
         <Descriptions.Item label="회사명">{company.company_name}</Descriptions.Item>
         <Descriptions.Item label="설명">{company.description ?? '-'}</Descriptions.Item>

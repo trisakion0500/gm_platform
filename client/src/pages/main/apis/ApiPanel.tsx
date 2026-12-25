@@ -133,7 +133,7 @@ function GridResponseView({ responses, data, codeGroupMap }: ResponseViewProps) 
       size="small"
       columns={columns}
       dataSource={rows}
-      rowKey={(_, index) => index ?? 0}
+      rowKey={(record, index) => `${index}-${JSON.stringify(record)}`}
       pagination={false}
       scroll={{ x: 'max-content', ...(rows.length > 20 ? { y: 400 } : {}) }}
     />

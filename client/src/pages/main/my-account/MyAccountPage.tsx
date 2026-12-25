@@ -46,7 +46,7 @@ function MyAccountPage() {
       <PageHeader title="내 계정" extra={<Button onClick={logout}>로그아웃</Button>} />
 
       <Card title="내 정보" style={{ marginBottom: 16 }}>
-        <Descriptions bordered column={2} labelStyle={{ width: 140 }}>
+        <Descriptions bordered column={2} styles={{ label: { width: 140 } }}>
           <Descriptions.Item label="아이디">{user.login_id}</Descriptions.Item>
           <Descriptions.Item label="이름">{user.user_name}</Descriptions.Item>
           <Descriptions.Item label="이메일">{user.email}</Descriptions.Item>

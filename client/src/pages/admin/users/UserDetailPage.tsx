@@ -329,7 +329,7 @@ function UserDetailPage() {
         }
       />
       {errorMessage && <Alert type="error" message={errorMessage} showIcon style={{ marginBottom: 16 }} />}
-      <Descriptions bordered column={1} labelStyle={{ width: 160 }}>
+      <Descriptions bordered column={1} styles={{ label: { width: 160 } }}>
         <Descriptions.Item label="로그인ID">{user.login_id}</Descriptions.Item>
         <Descriptions.Item label="이름">{user.user_name}</Descriptions.Item>
         <Descriptions.Item label="이메일">{user.email}</Descriptions.Item>
@@ -378,7 +378,7 @@ function UserDetailPage() {
         title="비밀번호 강제 초기화"
         confirmLoading={submitting}
         onCancel={() => setResetPasswordOpen(false)}
-        destroyOnClose
+        destroyOnHidden
         footer={null}
       >
         <Form<ResetPasswordFormValues> layout="vertical" onFinish={handleResetPassword} disabled={submitting}>
@@ -408,7 +408,7 @@ function UserDetailPage() {
         title="권한 등록"
         confirmLoading={submitting}
         onCancel={() => setCreateRoleOpen(false)}
-        destroyOnClose
+        destroyOnHidden
         footer={null}
       >
         <Form<CreateRoleFormValues> layout="vertical" onFinish={handleCreateRole} disabled={submitting}>
@@ -437,7 +437,7 @@ function UserDetailPage() {
         title={`권한 수정 - ${editingRole?.project_name ?? ''}`}
         confirmLoading={submitting}
         onCancel={() => setEditingRole(null)}
-        destroyOnClose
+        destroyOnHidden
         footer={null}
       >
         {editingRole && (

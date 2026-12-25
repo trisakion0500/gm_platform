@@ -136,7 +136,7 @@ function ExecutionListPage() {
         </>
       )}
 
-      <Modal open={!!cancelTarget} title="실행 취소" onCancel={() => setCancelTarget(null)} destroyOnClose footer={null}>
+      <Modal open={!!cancelTarget} title="실행 취소" onCancel={() => setCancelTarget(null)} destroyOnHidden footer={null}>
         <Form<CancelFormValues> layout="vertical" onFinish={handleCancel} disabled={submitting}>
           <Form.Item name="reject_reason" label="취소 사유" rules={[{ required: true, message: '취소 사유를 입력하세요.' }]}>
             <Input.TextArea rows={3} />

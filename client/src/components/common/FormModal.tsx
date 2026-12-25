@@ -32,7 +32,7 @@ function FormModal<T extends FieldValues>({
       confirmLoading={confirmLoading}
       onOk={() => methods.handleSubmit(onSubmit)()}
       onCancel={onCancel}
-      destroyOnClose
+      destroyOnHidden
     >
       <FormProvider {...methods}>
         <form onSubmit={(e) => e.preventDefault()}>{children}</form>

@@ -248,7 +248,7 @@ function ProjectDetailPage() {
           style={{ marginBottom: 16 }}
         />
       )}
-      <Descriptions bordered column={1} labelStyle={{ width: 160 }}>
+      <Descriptions bordered column={1} styles={{ label: { width: 160 } }}>
         <Descriptions.Item label="회사">{project.company_name}</Descriptions.Item>
         <Descriptions.Item label="프로젝트코드">{project.project_code}</Descriptions.Item>
         <Descriptions.Item label="프로젝트명">{project.project_name}</Descriptions.Item>

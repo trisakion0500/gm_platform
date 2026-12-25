@@ -51,7 +51,7 @@ function ExecutionDetailPage() {
   return (
     <>
       <PageHeader title="실행 이력 상세" extra={<Button onClick={() => navigate('/executions')}>목록으로</Button>} />
-      <Descriptions bordered column={2} labelStyle={{ width: 140 }} style={{ marginBottom: 16 }}>
+      <Descriptions bordered column={2} styles={{ label: { width: 140 } }} style={{ marginBottom: 16 }}>
         <Descriptions.Item label="실행ID">{execution.api_execution_id}</Descriptions.Item>
         <Descriptions.Item label="API명">{execution.api_name}</Descriptions.Item>
         <Descriptions.Item label="엔드포인트">{execution.endpoint}</Descriptions.Item>
