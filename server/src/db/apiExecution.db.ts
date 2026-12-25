@@ -14,7 +14,7 @@ import logger from '../utils/logger';
  * @param roleCode 요청자 역할 코드
  * @param companyId 요청자 company_id
  * @param isUpdate true면 api.update_endpoint로 실행(편집 그리드 저장), false면 api.endpoint로 일반 실행
- * @returns 생성된 실행 이력 + api_base_url + api_key(암호문, 미발급 시 null) + is_immediate (1=즉시실행, 0=승인대기)
+ * @returns 생성된 실행 이력 + api_base_url + api_key(암호문, 미발급 시 null) + project_id(암호문 복호화 AAD용) + is_immediate (1=즉시실행, 0=승인대기)
  */
 export async function createApiExecution(
   apiId: number,
@@ -23,7 +23,7 @@ export async function createApiExecution(
   roleCode: number,
   companyId: number,
   isUpdate: boolean,
-): Promise<APIExecutionRow & { api_base_url: string; api_key: string | null; is_immediate: number }> {
+): Promise<APIExecutionRow & { api_base_url: string; api_key: string | null; project_id: number; is_immediate: number }> {
   const [status, [data]] = await callSP('SP_CREATE_API_EXECUTION', [
     apiId, requestUserId, requestJson, roleCode, companyId, isUpdate ? 1 : 0,
   ]);
@@ -32,7 +32,7 @@ export async function createApiExecution(
     case 30003: throw toDBError(ERROR_MAP.INVALID_VALUE);
     case 20001: throw toDBError(ERROR_MAP.FORBIDDEN);
   }
-  return data[0] as unknown as APIExecutionRow & { api_base_url: string; api_key: string | null; is_immediate: number };
+  return data[0] as unknown as APIExecutionRow & { api_base_url: string; api_key: string | null; project_id: number; is_immediate: number };
 }
 
 /**
@@ -166,7 +166,7 @@ export async function approveApiExecution(
   apiExecutionId: number,
   approveUserId: number,
   callerRoleCode: number,
-): Promise<APIExecutionRow & { api_base_url: string; api_key: string | null } | null> {
+): Promise<APIExecutionRow & { api_base_url: string; api_key: string | null; project_id: number } | null> {
   const [status, [data]] = await callSP('SP_APPROVE_API_EXECUTION', [
     apiExecutionId, approveUserId, callerRoleCode,
   ]);
@@ -174,7 +174,7 @@ export async function approveApiExecution(
     case 31009: return null;
     case 30003: throw toDBError(ERROR_MAP.INVALID_VALUE);
   }
-  return data[0] as unknown as APIExecutionRow & { api_base_url: string; api_key: string | null };
+  return data[0] as unknown as APIExecutionRow & { api_base_url: string; api_key: string | null; project_id: number };
 }
 
 /**

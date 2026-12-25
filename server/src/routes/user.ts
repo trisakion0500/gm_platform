@@ -138,7 +138,7 @@ router.get('/:user_id',                 authenticate, requireRole(ROLE.SUPER_ADM
  *             properties:
  *               user_name:    { type: string, example: 홍길동 }
  *               email:        { type: string, format: email, example: new@example.com }
- *               phone_number: { type: string, example: '010-1234-5678', description: '서버에 AES-256-CBC로 암호화되어 저장됨' }
+ *               phone_number: { type: string, example: '010-1234-5678', description: '서버에 AES-256-GCM으로 암호화되어 저장됨' }
  *               department:   { type: string, nullable: true, example: 개발팀 }
  *               position:     { type: string, nullable: true, example: 사원 }
  *               role_code:    { type: integer, description: '10=SUPER_ADMIN, 20=DEVELOPER, 30=APPROVER, 40=OPERATOR', example: 20 }

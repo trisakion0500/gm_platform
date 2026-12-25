@@ -56,13 +56,13 @@ export async function signup(
     passwordHash,
     userName,
     email,
-    encrypt(phoneNumber),
+    encrypt(phoneNumber, 'user.phone_number'),
     department,
     position,
   );
   audit.logCreate('user', String(after.user_id), after.user_name,
     after.company_id, null, null, after as unknown as Record<string, unknown>, after.user_id);
-  return { ...after, phone_number: decrypt(after.phone_number) };
+  return { ...after, phone_number: decrypt(after.phone_number, 'user.phone_number') };
 }
 
 /**
@@ -181,7 +181,7 @@ export async function getMe(userId: number): Promise<UserPublicRow> {
   const user = await db.getUserById(userId);
   if (!user)
     throw toAppError(ERROR_MAP.USER_NOT_FOUND);
-  return { ...user, phone_number: decrypt(user.phone_number) };
+  return { ...user, phone_number: decrypt(user.phone_number, 'user.phone_number') };
 }
 
 /**

@@ -2,7 +2,7 @@ DROP PROCEDURE IF EXISTS SP_ISSUE_PROJECT_API_KEY;
 DELIMITER $
 CREATE PROCEDURE SP_ISSUE_PROJECT_API_KEY(
     IN  i_project_id             BIGINT,        -- 대상 프로젝트 ID
-    IN  i_encrypted_key          VARCHAR(255),  -- 서비스 레이어에서 AES-256-CBC로 암호화한 api_key
+    IN  i_encrypted_key          VARCHAR(255),  -- 서비스 레이어에서 AES-256-GCM으로 암호화한 api_key
     IN  i_expected_api_base_url  VARCHAR(255),  -- 호출자가 조회 시점에 읽은 api_base_url (동시수정 감지용)
     IN  i_caller_user_id         BIGINT,        -- 호출자 user_id (프로젝트별 역할 재검증용)
     IN  i_caller_role_code       INT            -- 호출자 역할 코드 (10=SUPER_ADMIN 외에는 대상 프로젝트 실제 DEVELOPER 권한 재검증)

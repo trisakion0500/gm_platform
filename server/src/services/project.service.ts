@@ -178,7 +178,7 @@ export async function issueApiKey(
   if (!before)
     throw toAppError(ERROR_MAP.PROJECT_NOT_FOUND);
   const plainKey = randomBytes(32).toString('hex');
-  const after = await db.issueProjectApiKey(projectId, encrypt(plainKey), before.api_base_url, callerUserId, callerRoleCode);
+  const after = await db.issueProjectApiKey(projectId, encrypt(plainKey, `project.api_key:${projectId}`), before.api_base_url, callerUserId, callerRoleCode);
   audit.logUpdate('project', String(after.project_id), after.project_name,
     after.company_id, after.project_id, after.project_name,
     before as unknown as Record<string, unknown>,

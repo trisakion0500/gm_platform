@@ -50,7 +50,7 @@ export interface UserRow {
   user_name: string;
   /** 이메일 */
   email: string;
-  /** 휴대폰 번호 (DB에는 AES-256-CBC 암호문(Base64)으로 저장, 서비스 레이어에서 복호화) */
+  /** 휴대폰 번호 (DB에는 AES-256-GCM 암호문(Base64)으로 저장, 서비스 레이어에서 복호화) */
   phone_number: string;
   /** 부서 (없으면 null) */
   department: string | null;
@@ -155,7 +155,7 @@ export interface UserAdminRow {
   user_name: string;
   /** 이메일 */
   email: string;
-  /** 휴대폰 번호 (DB에는 AES-256-CBC 암호문(Base64)으로 저장, 서비스 레이어에서 복호화) */
+  /** 휴대폰 번호 (DB에는 AES-256-GCM 암호문(Base64)으로 저장, 서비스 레이어에서 복호화) */
   phone_number: string;
   /** 부서 (없으면 null) */
   department: string | null;

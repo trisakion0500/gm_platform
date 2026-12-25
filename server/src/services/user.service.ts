@@ -33,7 +33,7 @@ export async function getUserList(
     page,
     page_size: pageSize,
     ...result,
-    items: result.items.map((u) => ({ ...u, phone_number: decrypt(u.phone_number) })),
+    items: result.items.map((u) => ({ ...u, phone_number: decrypt(u.phone_number, 'user.phone_number') })),
   };
 }
 
@@ -51,7 +51,7 @@ export async function getUser(userId: number, roleCode: number, userCompanyId: n
     throw toAppError(ERROR_MAP.USER_NOT_FOUND);
   if (roleCode !== 10 && user.company_id !== userCompanyId)
     throw toAppError(ERROR_MAP.USER_NOT_FOUND);
-  return { ...user, phone_number: decrypt(user.phone_number) };
+  return { ...user, phone_number: decrypt(user.phone_number, 'user.phone_number') };
 }
 
 /**
@@ -84,7 +84,7 @@ export async function updateUser(
   const before = await db.getUser(userId);
   if (before)
     assertCompanyScope(callerRoleCode, callerCompanyId, before.company_id);
-  const after  = await db.updateUser(userId, userName, email, phoneNumber ? encrypt(phoneNumber) : null, department, position, status, callerUserId);
+  const after  = await db.updateUser(userId, userName, email, phoneNumber ? encrypt(phoneNumber, 'user.phone_number') : null, department, position, status, callerUserId);
   // status 변경(사용중지 등)은 인증 미들웨어가 매 요청 재확인해야 하는 값이라, 세션 캐시가 있으면 즉시 무효화해야 한다.
   if (status !== null)
     await invalidateUserSessionCache(userId);
@@ -93,7 +93,7 @@ export async function updateUser(
     before! as unknown as Record<string, unknown>,
     after   as unknown as Record<string, unknown>,
     callerUserId);
-  return { ...after, phone_number: decrypt(after.phone_number) };
+  return { ...after, phone_number: decrypt(after.phone_number, 'user.phone_number') };
 }
 
 /**

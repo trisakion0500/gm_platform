@@ -514,7 +514,7 @@ Body 없음 (project_id는 path parameter로만 전달).
     "has_api_key": 1,
     "created_at": "2026-06-22 10:00:00",
     "updated_at": "2026-07-15 10:00:00",
-    "api_key": "a1b2c3...(64자 hex, 이 응답에만 1회 노출)"
+    "api_key": "<64자 hex 값 — 이 응답에만 1회 노출>"
   }
 }
 ```
@@ -524,7 +524,7 @@ Body 없음 (project_id는 path parameter로만 전달).
 - 평문 `api_key`는 이 응답에만 실린다 — 이후 `GET /projects/{project_id}`를 포함한 어떤 조회 API도 평문/암호문을 반환하지 않고 `has_api_key`만 반환한다(GitHub PAT류 one-time-reveal 패턴)
 - 발급 즉시 관리자/개발자가 평문을 복사해 대상 서버(test_game_server 등)의 `X-API-Key` 설정에 직접 입력해야 한다 — 재확인 불가
 - DEVELOPER 호출 시 JWT의 role_code가 아니라 해당 project_id의 실제 user_role을 재검증한다 (`3.4B`와 동일 패턴)
-- 키 형식: `crypto.randomBytes(32).toString('hex')` (64자 hex), DB에는 AES-256-CBC로 암호화 저장
+- 키 형식: `crypto.randomBytes(32).toString('hex')` (64자 hex), DB에는 AES-256-GCM으로 암호화 저장
 
 ---
 
@@ -585,7 +585,7 @@ Anonymous
   "company_id": 1,
   "requested_project_id": 100,
   "login_id": "operator01",
-  "password": "********",
+  "password": "생략",
   "user_name": "홍길동",
   "email": "operator01@company.com",
   "phone_number": "010-1234-5678",
@@ -603,7 +603,7 @@ Anonymous
 - login_id 형식: 영문 대소문자, 숫자, `_`, `.`, `-`만 허용 (그 외 문자 포함 시 30002)
 - login_id 중복 불가
 - email 중복 불가
-- phone_number 필수, 평문 최대 20자 (서버에서 AES-256-CBC 암호화 후 저장)
+- phone_number 필수, 평문 최대 20자 (서버에서 AES-256-GCM 암호화 후 저장)
 - department, position 선택 입력, 각각 최대 100자
 
 ### Response
