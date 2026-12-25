@@ -302,7 +302,7 @@ function ApiDetailPage() {
       <div style={{ marginBottom: 16 }}>
         <Button onClick={() => setEditing(true)}>수정</Button>
       </div>
-      <Descriptions bordered column={1} labelStyle={{ width: 160 }}>
+      <Descriptions bordered column={1} styles={{ label: { width: 160 } }}>
         <Descriptions.Item label="API코드">{api.api_code}</Descriptions.Item>
         <Descriptions.Item label="API명">{api.api_name}</Descriptions.Item>
         <Descriptions.Item label="Endpoint">{api.endpoint}</Descriptions.Item>
@@ -362,7 +362,7 @@ function ApiDetailPage() {
         ]}
       />
 
-      <Modal open={createRequestOpen} title="Request 파라미터 등록" onCancel={() => setCreateRequestOpen(false)} destroyOnClose footer={null}>
+      <Modal open={createRequestOpen} title="Request 파라미터 등록" onCancel={() => setCreateRequestOpen(false)} destroyOnHidden footer={null}>
         <Form<RequestFormValues>
           layout="vertical"
           onFinish={handleCreateRequest}
@@ -402,7 +402,7 @@ function ApiDetailPage() {
         </Form>
       </Modal>
 
-      <Modal open={!!editingRequest} title="Request 파라미터 수정" onCancel={() => setEditingRequest(null)} destroyOnClose footer={null}>
+      <Modal open={!!editingRequest} title="Request 파라미터 수정" onCancel={() => setEditingRequest(null)} destroyOnHidden footer={null}>
         {editingRequest && (
           <Form<RequestFormValues>
             layout="vertical"
@@ -456,7 +456,7 @@ function ApiDetailPage() {
         )}
       </Modal>
 
-      <Modal open={createResponseOpen} title="Response 파라미터 등록" onCancel={() => setCreateResponseOpen(false)} destroyOnClose footer={null}>
+      <Modal open={createResponseOpen} title="Response 파라미터 등록" onCancel={() => setCreateResponseOpen(false)} destroyOnHidden footer={null}>
         <Form<ResponseFormValues>
           layout="vertical"
           onFinish={handleCreateResponse}
@@ -490,7 +490,7 @@ function ApiDetailPage() {
         </Form>
       </Modal>
 
-      <Modal open={!!editingResponse} title="Response 파라미터 수정" onCancel={() => setEditingResponse(null)} destroyOnClose footer={null}>
+      <Modal open={!!editingResponse} title="Response 파라미터 수정" onCancel={() => setEditingResponse(null)} destroyOnHidden footer={null}>
         {editingResponse && (
           <Form<ResponseFormValues>
             layout="vertical"
