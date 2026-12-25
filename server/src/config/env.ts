@@ -120,8 +120,9 @@ export const env = {
     // 세션 generation 카운터 TTL — 무효화 시마다 갱신, 반드시 sessionCacheTtlSeconds보다 커야 함(아래 검증). 기본값은 그 2배.
     sessionGenTtlSeconds: Number(process.env.SESSION_GEN_TTL_SECONDS ?? jwtAccessExpiresInSeconds * 2),
   },
-  // rag_server(문서 검색) 연동 — mcp_server_dev/pc의 RAG_ENABLED 폴백 패턴과 동일. false(기본)면
-  // GET /doc-search 라우트 자체를 등록하지 않는다(routes/index.ts, SWAGGER_ENABLED 조건부 마운트와 동일 방식).
+  // rag_server(문서/API 정의/감사로그 자연어 검색) 연동 — mcp_server_dev/pc의 RAG_ENABLED 폴백 패턴과 동일. false(기본)면
+  // GET /doc-search·/api-search·/log-audit-search·/internal 라우트(routes/index.ts)와 apiIndexSync/
+  // logAuditIndexSync 아웃박스 워커(app.ts)가 전부 등록되지 않는다(SWAGGER_ENABLED 조건부 마운트와 동일 방식).
   rag: {
     enabled: process.env.RAG_ENABLED === 'true',
     baseUrl: process.env.RAG_BASE_URL ?? 'http://127.0.0.1:3200',
