@@ -8,6 +8,10 @@ updates:
     directory: /server
     schedule:
       interval: weekly
+    ignore:
+      # 런타임이 Node 22라 타입도 22를 유지. Node를 올릴 때 함께 해제
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: npm
     directory: /client
     schedule:

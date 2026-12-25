@@ -154,7 +154,7 @@
 | --------- | ------------------------------------------------------------ |
 | Runtime   | Node.js 22 LTS + TypeScript                                  |
 | Framework | Express                                                      |
-| Vector DB | Qdrant 1.11.0                                                |
+| Vector DB | Qdrant 1.20.3                                                |
 | 임베딩    | `@xenova/transformers` (multilingual-e5-base, 로컬 추론)     |
 | DB        | mysql2 (advisory lock 전용 — 스키마 직접 접근 없음)          |
 | 로깅      | log4js                                                       |
