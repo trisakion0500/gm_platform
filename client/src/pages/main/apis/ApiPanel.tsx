@@ -121,7 +121,9 @@ function KeyValueResponseView({ responses, data, codeGroupMap }: ResponseViewPro
 function GridResponseView({ responses, data, codeGroupMap }: ResponseViewProps) {
   if (responses.length === 0)
     return <pre style={{ margin: 0, background: '#fafafa', padding: 8 }}>{JSON.stringify(data, null, 2)}</pre>;
-  const rows = unwrapDataArray(data);
+  // 응답 필드명과 겹치지 않는 내부 키(__gridRowKey)를 행마다 붙인다 — 테이블 렌더링은 아래 columns에 정의된
+  // parameter_name들만 노출하므로 화면에는 드러나지 않는다.
+  const rows = unwrapDataArray(data).map((row, index) => ({ ...row, __gridRowKey: index }));
   const columns = responses.map((r) => ({
     title: r.parameter_label,
     dataIndex: r.parameter_name,
@@ -133,7 +135,7 @@ function GridResponseView({ responses, data, codeGroupMap }: ResponseViewProps) 
       size="small"
       columns={columns}
       dataSource={rows}
-      rowKey={(record, index) => `${index}-${JSON.stringify(record)}`}
+      rowKey="__gridRowKey"
       pagination={false}
       scroll={{ x: 'max-content', ...(rows.length > 20 ? { y: 400 } : {}) }}
     />
