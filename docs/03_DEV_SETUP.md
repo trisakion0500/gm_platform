@@ -118,6 +118,11 @@ DB_CONNECTION_LIMIT=10
 # 부팅 시 MySQL 최초 연결 확인을 지수 백오프로 재시도할 최대 누적 시간(ms) — 생략 시 기본값 60000(1분)
 # DB_BOOT_RETRY_MAX_MS=60000
 
+# DB 접속은 항상 TLS로 한다(mysql2 3.27부터 비TLS 접속에서 caching_sha2_password 전체 인증에 필요한
+# 서버 공개키 조회가 기본으로 막힘). CA 인증서 경로를 주면 서버 인증서 체인을 검증한다. DB_HOST가
+# localhost/127.0.0.1/::1(루프백)이면 생략 가능(암호화만, 검증은 생략) — 루프백이 아니면 기동이 막힌다.
+# DB_SSL_CA=/path/to/ca.pem
+
 # log_audit 전용 DB(3.4에서 만든 gm_platform_log) — 메인 DB와 같은 VM/인스턴스라는 보장이 없어 완전히 별도 설정으로 관리
 LOG_DB_HOST=127.0.0.1
 LOG_DB_PORT=3306
@@ -125,6 +130,8 @@ LOG_DB_USER=root
 LOG_DB_PASSWORD=your_log_db_password
 LOG_DB_NAME=gm_platform_log
 LOG_DB_CONNECTION_LIMIT=10
+# LOG_DB_SSL_CA도 DB_SSL_CA와 동일한 규칙
+# LOG_DB_SSL_CA=/path/to/log_ca.pem
 
 JWT_SECRET=your_jwt_secret_key
 JWT_ACCESS_EXPIRES_IN=30m

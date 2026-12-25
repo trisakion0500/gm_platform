@@ -36,7 +36,7 @@
 
 ## 환경변수 관리 항목
 
-`server/.env` 기준. 필수 항목은 `server/src/config/env.ts`의 `required` 배열에 등록되어 있어 누락 시 서버가 기동 시점에 즉시 예외를 던진다. 나머지는 선택이며 코드 내 기본값으로 대체된다.
+`server/.env` 기준. 필수 항목은 `server/src/config/env.ts`의 `required` 배열에 등록되어 있어 누락 시 서버가 기동 시점에 즉시 예외를 던진다. 나머지는 선택이며 코드 내 기본값으로 대체된다. `△`는 조건부 필수(`required` 배열이 아닌 별도 검증 — 호스트가 루프백이 아니면 누락 시 기동 차단).
 
 | 변수 | 필수 | 기본값 | 용도 / 활용처 |
 | --- | --- | --- | --- |
@@ -49,12 +49,14 @@
 | `DB_NAME` | ✓ | — | 사용할 DB 스키마명. |
 | `DB_CONNECTION_LIMIT` | ✗ | `10` | `config/db.ts`의 mysql2 pool `connectionLimit`(인스턴스당). 스케일아웃 시 총 커넥션 = 이 값 × 인스턴스 수이므로 MySQL `max_connections`와 맞춰 배포 단위로 조정. |
 | `DB_BOOT_RETRY_MAX_MS` | ✗ | `60000` | 부팅 시 MySQL 최초 연결 확인을 지수 백오프(1s→2s→4s→...,최대 10s 간격)로 재시도할 최대 누적 시간(ms). 초과하면 `exitAfterFlush(1)`로 종료. 이미 부팅된 이후 런타임 중 장애는 `callSP()`가 매 요청 단위로 처리하므로 이 값과 무관(`app.ts`의 `connectWithRetry`). |
+| `DB_SSL_CA` | △ | — | `config/db.ts`는 항상 TLS로 접속(mysql2 3.27부터 비TLS 접속에서 `caching_sha2_password` 전체 인증에 필요한 서버 공개키 조회가 기본으로 막힘). CA 경로를 주면 `ssl.ca`로 서버 인증서 체인을 검증(호스트명은 보지 않음). `DB_HOST`가 루프백(localhost/127.0.0.1/::1)이면 생략 가능(암호화만, `rejectUnauthorized: false`) — 루프백이 아닌데 생략하면 `env.ts`가 기동을 막는다. |
 | `LOG_DB_HOST` | ✓ | — | 감사 로그 전용 DB(`gm_platform_log`) 접속 호스트. 메인 DB와 같은 VM/인스턴스라는 보장이 없어 완전히 별도로 관리(`config/db.ts`의 `logPool`). |
 | `LOG_DB_PORT` | ✓ | — | 감사 로그 전용 DB 접속 포트. |
 | `LOG_DB_USER` | ✓ | — | 감사 로그 전용 DB 접속 계정. |
 | `LOG_DB_PASSWORD` | ✓ | — | 감사 로그 전용 DB 접속 비밀번호. |
 | `LOG_DB_NAME` | ✓ | — | 감사 로그 전용 DB 스키마명. |
 | `LOG_DB_CONNECTION_LIMIT` | ✗ | `10` | `logPool`의 mysql2 pool `connectionLimit`(인스턴스당). `DB_CONNECTION_LIMIT`과 동일한 목적, 별도 값. |
+| `LOG_DB_SSL_CA` | △ | — | `DB_SSL_CA`와 동일 규칙 — 메인/로그 DB가 물리적으로 분리돼 있어 CA도 각각 별도로 지정한다. |
 | `JWT_SECRET` | ✓ | — | Access/Refresh 관련 JWT 서명·검증 키(HS256). `utils/jwt.ts`에서 사용 — 유출 시 토큰 위조 가능하므로 배포 환경마다 별도 값 필요. |
 | `JWT_ACCESS_EXPIRES_IN` | ✗ | `15m` | Access Token 만료 기간(jsonwebtoken `expiresIn` 포맷). 로그인/refresh 시 발급되는 토큰의 유효 기간을 결정. |
 | `JWT_REFRESH_EXPIRES_IN` | ✗ | `7d` | Refresh Token(및 `user_session.expired_at`) 만료 기간. 이 값을 바꿔도 `SP_CLEANUP_EXPIRED_SESSIONS`는 `expired_at`과 `NOW()`만 비교하므로 SP 수정 없이 반영됨. |

@@ -28,6 +28,23 @@ for (const key of required) {
   }
 }
 
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "::1"];
+
+/**
+ * DB TLS CA 경로를 읽는다. mysql2 3.27부터 비TLS 접속에서 caching_sha2_password 전체 인증(서버 재기동
+ * 뒤 첫 접속 등)에 필요한 서버 공개키 조회가 기본으로 막혀, db.ts가 항상 TLS로 접속하도록 바뀌었다.
+ * 루프백이 아닌 호스트에서 CA를 빠뜨리면 검증 없는 TLS로 조용히 떠 중간자 공격을 막지 못하므로 기동을 막는다.
+ * @param name CA 경로 환경 변수 이름
+ * @param host DB 호스트
+ * @returns CA 경로 (루프백이고 비었으면 빈 문자열)
+ */
+function sslCa(name: string, host: string): string {
+  const ca = process.env[name] ?? "";
+  if (!ca && !LOOPBACK_HOSTS.includes(host))
+    throw new Error(`환경 변수 ${name}이(가) 설정되지 않았습니다. 루프백이 아닌 DB 호스트(${host})는 TLS CA가 필요합니다.`);
+  return ca;
+}
+
 // 위 루프에서 required 항목 전체 검증 완료
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
@@ -44,6 +61,8 @@ export const env = {
     // 늦게 뜨는 배포 순서에서도 즉시 종료하지 않고 기다릴 수 있게 한다. 이미 부팅된 이후 런타임 중
     // MySQL 장애는 callSP()가 매 요청 단위로 이미 처리하므로 이 값과 무관하다(app.ts의 connectWithRetry).
     bootRetryMaxMs: Number(process.env.DB_BOOT_RETRY_MAX_MS ?? 60000),
+    // TLS CA 인증서 파일 경로. 주면 서버 인증서 체인을 검증한다(호스트명은 보지 않음). 루프백 호스트만 비울 수 있고 그때는 암호화만 한다(로컬·CI)
+    sslCa: sslCa("DB_SSL_CA", process.env.DB_HOST!),
   },
   // log_audit 전용 DB — 메인 DB와 같은 VM/인스턴스라는 보장이 없어 완전히 별도인 pool로 관리 (server/src/config/db.ts의 logPool)
   logDb: {
@@ -53,6 +72,7 @@ export const env = {
     password: process.env.LOG_DB_PASSWORD!,
     name: process.env.LOG_DB_NAME!, // 이 값은 절대 null/undefined가 아님
     connectionLimit: Number(process.env.LOG_DB_CONNECTION_LIMIT ?? 10),
+    sslCa: sslCa("LOG_DB_SSL_CA", process.env.LOG_DB_HOST!),
   },
   jwt: {
     secret: process.env.JWT_SECRET!,

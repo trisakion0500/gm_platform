@@ -1,6 +1,19 @@
-import mysql, { RowDataPacket, PoolConnection } from "mysql2/promise";
+import { readFileSync } from "fs";
+import mysql, { RowDataPacket, PoolConnection, SslOptions } from "mysql2/promise";
 import { env } from "./env";
 import logger from "../utils/logger";
+
+/**
+ * mysql2 3.27부터 비TLS 접속에서 caching_sha2_password 전체 인증(서버 재기동 뒤 첫 접속 등)에 필요한
+ * 서버 공개키 조회가 기본으로 막혀, 항상 TLS로 접속한다. CA를 주면 인증서 체인을 검증하고(호스트명은
+ * 보지 않음), CA가 없으면(env.ts가 루프백 호스트만 허용) 암호화만 한다.
+ * @author trisakion
+ * @param sslCa CA 파일 경로 (빈 문자열이면 루프백 전용 — env.ts의 sslCa() 검증을 통과한 값)
+ * @returns mysql2 pool에 넘길 ssl 옵션
+ */
+function resolveSsl(sslCa: string): SslOptions {
+  return sslCa ? { ca: readFileSync(sslCa) } : { rejectUnauthorized: false };
+}
 
 const pool = mysql.createPool({
   host: env.db.host,
@@ -13,6 +26,7 @@ const pool = mysql.createPool({
   queueLimit: 0,
   timezone: "local",
   charset: "utf8mb4",
+  ssl: resolveSsl(env.db.sslCa),
 });
 
 const LOCK_POLL_INTERVAL_MS = 2000;

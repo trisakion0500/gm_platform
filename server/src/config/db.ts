@@ -1,8 +1,21 @@
-import mysql, { RowDataPacket, PoolConnection, Pool } from "mysql2/promise";
+import { readFileSync } from "fs";
+import mysql, { RowDataPacket, PoolConnection, Pool, SslOptions } from "mysql2/promise";
 import { env } from "./env";
 import { DBError } from "../types";
 import { ERROR_MAP } from "../constants/errors";
 import logger from "../utils/logger";
+
+/**
+ * mysql2 3.27부터 비TLS 접속에서 caching_sha2_password 전체 인증(서버 재기동 뒤 첫 접속 등)에 필요한
+ * 서버 공개키 조회가 기본으로 막혀, 항상 TLS로 접속한다. CA를 주면 인증서 체인을 검증하고(호스트명은
+ * 보지 않음), CA가 없으면(env.ts가 루프백 호스트만 허용) 암호화만 한다.
+ * @author trisakion
+ * @param sslCa CA 파일 경로 (빈 문자열이면 루프백 전용 — env.ts의 sslCa() 검증을 통과한 값)
+ * @returns mysql2 pool에 넘길 ssl 옵션
+ */
+export function resolveSsl(sslCa: string): SslOptions {
+  return sslCa ? { ca: readFileSync(sslCa) } : { rejectUnauthorized: false };
+}
 
 const pool = mysql.createPool({
   host: env.db.host,
@@ -19,6 +32,7 @@ const pool = mysql.createPool({
   // "local"은 Node 프로세스의 로컬 시간대(=이 환경에서는 MySQL과 동일한 KST)를 그대로 사용해 양쪽을 일치시킨다.
   timezone: "local",
   charset: "utf8mb4",
+  ssl: resolveSsl(env.db.sslCa),
 });
 
 // log_audit 전용 pool. 메인 DB와 물리적으로 다른 VM/인스턴스일 수 있어 완전히 독립된 커넥션 풀로 관리한다
@@ -34,6 +48,7 @@ export const logPool = mysql.createPool({
   queueLimit: 0,
   timezone: "local",
   charset: "utf8mb4",
+  ssl: resolveSsl(env.logDb.sslCa),
 });
 
 /**

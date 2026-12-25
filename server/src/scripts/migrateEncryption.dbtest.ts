@@ -49,10 +49,16 @@ function runSuite(): void {
   const VALID_API_KEY_PLAINTEXT = randomBytes(32).toString('hex');
 
   test('마이그레이션 DB 테스트', async (t) => {
+    // db.ts/env.ts는 이 시점(런타임 더미값 주입 이후)에 동적 import해야 required 검증을 통과한다 —
+    // resolveSsl()도 함께 가져와 아래 접속들이 server/의 pool과 동일하게 TLS 옵션을 적용하게 한다.
+    const { resolveSsl } = await import('../config/db');
+    const { env } = await import('../config/env');
+    const ssl = resolveSsl(env.db.sslCa);
+
     // DB_NAME이 아니라 전용 스키마를 새로 만들어 그 안에서만 동작 — 실제 gm_platform/개발 DB는 열지 않는다
     const bootstrap = await mysql.createConnection({
       host: process.env.DB_HOST, port: Number(process.env.DB_PORT),
-      user: process.env.DB_USER, password: process.env.DB_PASSWORD,
+      user: process.env.DB_USER, password: process.env.DB_PASSWORD, ssl,
     });
     await bootstrap.query(`DROP DATABASE IF EXISTS \`${TEST_DB}\``);
     await bootstrap.query(`CREATE DATABASE \`${TEST_DB}\` CHARACTER SET utf8mb4`);
@@ -60,7 +66,7 @@ function runSuite(): void {
 
     const pool: Pool = mysql.createPool({
       host: process.env.DB_HOST, port: Number(process.env.DB_PORT),
-      user: process.env.DB_USER, password: process.env.DB_PASSWORD,
+      user: process.env.DB_USER, password: process.env.DB_PASSWORD, ssl,
       database: TEST_DB, waitForConnections: true, connectionLimit: 5,
     });
 
@@ -76,7 +82,7 @@ function runSuite(): void {
     t.after(async () => {
       const conn = await mysql.createConnection({
         host: process.env.DB_HOST, port: Number(process.env.DB_PORT),
-        user: process.env.DB_USER, password: process.env.DB_PASSWORD,
+        user: process.env.DB_USER, password: process.env.DB_PASSWORD, ssl,
       });
       await conn.query(`DROP DATABASE IF EXISTS \`${TEST_DB}\``);
       await conn.end();
