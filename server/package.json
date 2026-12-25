@@ -15,7 +15,7 @@
     "test:migration": "tsx --test \"src/**/*.dbtest.ts\""
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "1.21.0",
+    "@anthropic-ai/sdk": "1.24.0",
     "axios": "1.22.0",
     "bcrypt": "6.0.0",
     "cors": "2.8.5",
