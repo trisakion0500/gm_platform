@@ -25,7 +25,7 @@ erDiagram
         VARCHAR20   project_code
         VARCHAR100  project_name
         VARCHAR255  api_base_url
-        VARCHAR255  api_key         "AES-256-CBC 암호화(Base64), NULL허용"
+        VARCHAR255  api_key         "AES-256-GCM 암호화(Base64), NULL허용"
         VARCHAR1000 description
         TINYINT     status
         DATETIME    created_at
@@ -40,7 +40,7 @@ erDiagram
         VARCHAR255  password_hash
         VARCHAR100  user_name
         VARCHAR200  email                   UK
-        VARCHAR255  phone_number            "AES-256-CBC 암호화(Base64)"
+        VARCHAR255  phone_number            "AES-256-GCM 암호화(Base64)"
         VARCHAR100  department              "NULL허용"
         VARCHAR100  position                "NULL허용"
         TINYINT     status

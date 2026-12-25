@@ -7,7 +7,7 @@ CREATE PROCEDURE SP_SIGNUP_USER(
     IN  i_password_hash         VARCHAR(255), -- 비밀번호 해시
     IN  i_user_name             VARCHAR(100), -- 사용자명
     IN  i_email                 VARCHAR(200), -- 이메일
-    IN  i_phone_number          VARCHAR(255), -- 휴대폰 번호 (암호화된 값, 앱 레이어에서 AES-256-CBC 암호화 후 전달)
+    IN  i_phone_number          VARCHAR(255), -- 휴대폰 번호 (암호화된 값, 앱 레이어에서 AES-256-GCM 암호화 후 전달)
     IN  i_department            VARCHAR(100), -- 부서 (NULL 허용)
     IN  i_position              VARCHAR(100)  -- 직급 (NULL 허용)
 ) COMMENT '회원가입 - user 테이블 INSERT (status=0: 가입승인대기)'

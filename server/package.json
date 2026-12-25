@@ -9,7 +9,10 @@
     "start": "node dist/app.js",
     "keygen": "node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\"",
     "encrypt": "tsx src/scripts/encrypt.ts",
-    "fix-seed-phone": "tsx src/scripts/fixSeedPhone.ts"
+    "fix-seed-phone": "tsx src/scripts/fixSeedPhone.ts",
+    "migrate-encryption": "tsx src/scripts/migrateEncryption.ts",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "test:migration": "tsx --test \"src/scripts/*.dbtest.ts\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.21.0",

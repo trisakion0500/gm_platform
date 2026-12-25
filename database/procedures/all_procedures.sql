@@ -4,12 +4,16 @@ CREATE PROCEDURE SP_APPROVE_API_EXECUTION(
     IN  i_api_execution_id  BIGINT,  -- 승인할 실행 이력 ID
     IN  i_approve_user_id   BIGINT,  -- 승인자 user_id
     IN  i_caller_role_code  INT      -- 승인자 역할 코드 (10=SUPER_ADMIN 외에는 대상 프로젝트 실제 권한 재검증)
-) COMMENT '실행 승인 - status 10→20, approve_user_id/approved_at 저장, api_base_url/api_key 반환'
+) COMMENT '실행 승인 - status 10→20, approve_user_id/approved_at 저장, api_base_url/api_key/project_id 반환'
 BEGIN
 -- --------------------------------- --
 -- 명칭 : SP_APPROVE_API_EXECUTION
 -- 작성 : 2026-06-30 trisakion
 -- 수정 : 2026-07-15 trisakion - project.api_key(암호문) 반환 추가, callExternalApi가 복호화해 X-API-Key 헤더로 사용
+-- 수정 : 2026-12-25 trisakion - 최종 SELECT에 v_project_id AS project_id 추가. api_key(AES-256-GCM)를
+--        복호화하려면 암호화 시점과 동일한 AAD("project.api_key:{project_id}")가 필요한데, 이 SP가
+--        project_id를 반환하지 않으면 서비스 레이어가 복호화를 못 한다 — api_base_url/api_key만 반환하던
+--        기존 계약에 project_id를 추가
 -- 수정 : 2026-07-17 trisakion - role_code IN(20,30) 조회를 FN_GET_PROJECT_ROLE_CODE() 호출로 공용화
 -- 내용 : PENDING(10) → APPROVED(20)
 --        실행 이력 없음 → 31009
@@ -89,7 +93,7 @@ BEGIN
                ae.`request_user_id`, ae.`approve_user_id`, ae.`status`,
                ae.`request_json`, ae.`response_data`, ae.`reject_reason`, ae.`error_message`,
                ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`updated_at`,
-               v_api_base_url AS api_base_url, v_api_key AS api_key
+               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id
         FROM `api_execution` ae
         WHERE ae.`api_execution_id` = i_api_execution_id;
 
@@ -442,6 +446,10 @@ BEGIN
 -- 수정 : 2026-09-29 trisakion - i_is_update 추가. 1이면 response_view_type=3 + update_endpoint 필수(30003)
 --        검증 후 update_endpoint를 endpoint 스냅샷으로 사용 — 편집 그리드 저장 버튼이 같은 api_id를
 --        그대로 호출해 승인/이력/감사 파이프라인을 조회 실행과 동일하게 타도록 함(별도 저장용 API 불필요)
+-- 수정 : 2026-12-25 trisakion - 최종 SELECT에 v_project_id AS project_id 추가. api_key(AES-256-GCM)를
+--        복호화하려면 암호화 시점과 동일한 AAD("project.api_key:{project_id}")가 필요한데, 이 SP가
+--        project_id를 반환하지 않으면 서비스 레이어가 복호화를 못 한다 — api_base_url/api_key만 반환하던
+--        기존 계약에 project_id를 추가
 -- 내용 : API 실행 이력 생성
 --        api 존재·활성 검사 (31006, 30003)
 --        i_is_update=1인데 response_view_type != 3 또는 update_endpoint 없음 (30003)
@@ -560,7 +568,7 @@ BEGIN
                ae.`request_user_id`, ae.`approve_user_id`, ae.`status`,
                ae.`request_json`, ae.`response_data`, ae.`reject_reason`, ae.`error_message`,
                ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`updated_at`,
-               v_api_base_url AS api_base_url, v_api_key AS api_key, v_is_immediate AS is_immediate
+               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id, v_is_immediate AS is_immediate
         FROM `api_execution` ae
         WHERE ae.`api_execution_id` = LAST_INSERT_ID();
 
@@ -2914,7 +2922,7 @@ DROP PROCEDURE IF EXISTS SP_ISSUE_PROJECT_API_KEY;
 DELIMITER $
 CREATE PROCEDURE SP_ISSUE_PROJECT_API_KEY(
     IN  i_project_id             BIGINT,        -- 대상 프로젝트 ID
-    IN  i_encrypted_key          VARCHAR(255),  -- 서비스 레이어에서 AES-256-CBC로 암호화한 api_key
+    IN  i_encrypted_key          VARCHAR(255),  -- 서비스 레이어에서 AES-256-GCM으로 암호화한 api_key
     IN  i_expected_api_base_url  VARCHAR(255),  -- 호출자가 조회 시점에 읽은 api_base_url (동시수정 감지용)
     IN  i_caller_user_id         BIGINT,        -- 호출자 user_id (프로젝트별 역할 재검증용)
     IN  i_caller_role_code       INT            -- 호출자 역할 코드 (10=SUPER_ADMIN 외에는 대상 프로젝트 실제 DEVELOPER 권한 재검증)
@@ -3380,7 +3388,7 @@ CREATE PROCEDURE SP_SIGNUP_USER(
     IN  i_password_hash         VARCHAR(255), -- 비밀번호 해시
     IN  i_user_name             VARCHAR(100), -- 사용자명
     IN  i_email                 VARCHAR(200), -- 이메일
-    IN  i_phone_number          VARCHAR(255), -- 휴대폰 번호 (암호화된 값, 앱 레이어에서 AES-256-CBC 암호화 후 전달)
+    IN  i_phone_number          VARCHAR(255), -- 휴대폰 번호 (암호화된 값, 앱 레이어에서 AES-256-GCM 암호화 후 전달)
     IN  i_department            VARCHAR(100), -- 부서 (NULL 허용)
     IN  i_position              VARCHAR(100)  -- 직급 (NULL 허용)
 ) COMMENT '회원가입 - user 테이블 INSERT (status=0: 가입승인대기)'

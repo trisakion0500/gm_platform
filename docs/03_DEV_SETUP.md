@@ -170,7 +170,7 @@ RAG_BASE_URL=http://127.0.0.1:3200
 RAG_API_KEY=
 ```
 
-`ENCRYPTION_KEY`는 `phone_number` 등 개인정보를 AES-256-CBC로 암호화하는 데 사용하는 32바이트 hex 키다. 아래 명령으로 생성한다.
+`ENCRYPTION_KEY`는 `phone_number` 등 개인정보를 AES-256-GCM으로 암호화하는 데 사용하는 32바이트 hex 키다. 아래 명령으로 생성한다.
 
 ```bash
 npm run keygen
@@ -188,6 +188,30 @@ npm run fix-seed-phone
 ```
 
 복호화 실패한 시드 계정만 골라 `000-0000-0000`으로 재암호화한다(실제 사용자 데이터는 대상 아님).
+
+**`fix-seed-phone`은 빈 DB(방금 `all_tables.sql` 시드만 적재한 상태)에서만 쓴다.** `user.phone_number`/`project.api_key`가 이미 운영 데이터로 채워진 기존 DB에는 쓰지 않는다 — 이 스크립트는 복호화 실패 원인(키 불일치 vs 구버전 포맷)을 구분하지 않고 실패한 값을 전부 더미로 덮어쓰므로, 기존 DB에서 돌리면 정상적인 사용자 전화번호까지 더미값으로 사라진다. 기존 DB는 반드시 아래 4.2.2의 마이그레이션을 먼저 거친다.
+
+### 4.2.2 기존 DB의 AES-256-CBC → AES-256-GCM 전환
+
+`user.phone_number`/`project.api_key`는 과거 AES-256-CBC로 암호화돼 있었고, 서버 실행 코드(`utils/crypto.ts`)는 이제 AES-256-GCM("v2:" 접두어) 형식만 읽는다. 이미 운영 중인 DB(시드가 아니라 실제 데이터가 쌓인 DB)는 서버를 새 버전으로 올리기 전에 아래 순서로 전환해야 한다 — 순서를 건너뛰면 복호화가 전부 실패하거나(서버 기동 후 로그인/API 실행 장애), API 실행이 `project_id` 누락으로 실패한다(아래 SP 재적용 항목 참고).
+
+1. **DB 백업** — 되돌릴 수 있는 지점을 먼저 만든다.
+2. **서버 중지** — 마이그레이션 도중 다른 프로세스가 같은 행을 변경하지 않도록 한다.
+3. **바뀐 SP 2개 적용** — `database/procedures/SP_CREATE_API_EXECUTION.sql`, `database/procedures/SP_APPROVE_API_EXECUTION.sql`(또는 `all_procedures.sql` 전체)을 먼저 재적용한다. 이 두 SP는 `project_id`를 최종 SELECT에 추가로 반환하도록 바뀌었다 — **이 SP 적용을 빠뜨리면** 서비스 레이어가 `api_key` 복호화에 필요한 AAD(`"project.api_key:{project_id}"`)를 만들지 못해 `project_id`가 없는 채로 들어오고, 새 코드는 이를 SP 미적용으로 간주해 해당 실행을 즉시 FAILED 처리한다(서버 로그에 `SP_CREATE_API_EXECUTION/SP_APPROVE_API_EXECUTION must be redeployed` 메시지가 남아 원인을 바로 알 수 있다).
+4. **마이그레이션 dry-run** — 아무것도 바꾸지 않고 대상 건수만 확인한다.
+   ```bash
+   npm run migrate-encryption
+   ```
+5. **마이그레이션 실행** — dry-run 결과가 예상과 맞으면 실제로 적용한다.
+   ```bash
+   npm run migrate-encryption -- --apply
+   ```
+   복호화 실패(또는 복호화는 됐지만 평문 형식이 기대와 다른) 행이 하나라도 있으면 아무것도 바꾸지 않고 해당 테이블+ID만 출력하고 종료한다 — `ENCRYPTION_KEY`가 맞는지 다시 확인한다. 이 분류 단계를 통과하면 실제 적용은 전체를 단 하나의 트랜잭션으로 묶어 처리한다 — 적용 도중(이 분류 단계 이후, 트랜잭션을 열기 전 사이) 다른 프로세스가 대상 행을 바꿨다면(서버를 이미 중지했다면 정상적으론 발생하지 않음) 그 행 하나만 건너뛰지 않고 이미 처리된 다른 행까지 포함해 전체를 롤백하고 종료 코드 1로 끝난다 — 이 경우 안전하게 다시 실행하면 된다(이미 v2로 바뀐 행은 건너뛰므로 재실행은 멱등하다).
+6. **새 버전 서버 시작** — 여기서부터 서버는 v2(AES-256-GCM)만 읽고 쓴다.
+
+**되돌리는 방법**: 마이그레이션 실행 후 문제가 발견되면, 서버를 다시 중지하고 1번에서 만든 백업으로 DB를 복원한 뒤 이전 버전의 서버(코드+SP)를 재기동한다 — 이 마이그레이션은 암호문을 다른 형식으로 바꿔 쓸 뿐 평문 자체는 보존하므로, 복원은 "백업으로 되돌리기"가 유일하고 안전한 방법이다(v2에서 v1으로 되돌리는 역방향 스크립트는 없음).
+
+**한계**: `project.api_key`는 AAD에 `project_id`를 묶어 다른 프로젝트의 암호문을 옮겨 붙이면 복호화가 실패하지만, `user.phone_number`의 AAD는 고정 문자열(`"user.phone_number"`)이라 `user_id`를 포함하지 않는다(회원가입 시점엔 아직 `user_id`가 없어서다) — 따라서 DB에 직접 쓰기 권한이 있는 공격자가 서로 다른 사용자의 `phone_number` 암호문을 맞바꿔도 복호화 자체는 성공한다(값이 뒤바뀐 채로). AAD는 "다른 용도의 암호문을 옮겨 붙이는 실수/공격"만 막을 뿐, DB 쓰기 권한을 가진 내부자 위협에 대한 방어는 아니다.
 
 ## 4.3 실행
 

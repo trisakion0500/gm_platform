@@ -58,7 +58,7 @@
 | `JWT_SECRET` | ✓ | — | Access/Refresh 관련 JWT 서명·검증 키(HS256). `utils/jwt.ts`에서 사용 — 유출 시 토큰 위조 가능하므로 배포 환경마다 별도 값 필요. |
 | `JWT_ACCESS_EXPIRES_IN` | ✗ | `15m` | Access Token 만료 기간(jsonwebtoken `expiresIn` 포맷). 로그인/refresh 시 발급되는 토큰의 유효 기간을 결정. |
 | `JWT_REFRESH_EXPIRES_IN` | ✗ | `7d` | Refresh Token(및 `user_session.expired_at`) 만료 기간. 이 값을 바꿔도 `SP_CLEANUP_EXPIRED_SESSIONS`는 `expired_at`과 `NOW()`만 비교하므로 SP 수정 없이 반영됨. |
-| `ENCRYPTION_KEY` | ✓ | — | `user.phone_number`, `project.api_key` 등 AES-256-CBC 암호화에 쓰는 32바이트 hex 키(`npm run keygen`으로 생성). `utils/crypto.ts`에서 사용 — 키를 잃으면 기존 암호문은 복구 불가능, 교체 시 시드 계정 `phone_number` 복구는 `npm run fix-seed-phone` 참고. |
+| `ENCRYPTION_KEY` | ✓ | — | `user.phone_number`, `project.api_key` 등 AES-256-GCM 암호화에 쓰는 32바이트 hex 키(`npm run keygen`으로 생성). `utils/crypto.ts`에서 사용 — 키를 잃으면 기존 암호문은 복구 불가능, 교체 시 시드 계정 `phone_number` 복구는 `npm run fix-seed-phone` 참고. |
 | `CORS_ALLOWED_ORIGINS` | ✓ | — | 허용할 Origin 목록(쉼표 구분 → 배열 파싱). `app.ts`의 CORS 미들웨어 설정에 사용. |
 | `PORT` | ✗ | `3000` | Express 서버가 리슨할 포트. |
 | `LOG_DEBUG_ERRORS` | ✗ | `false` | `true`일 때 500번대 오류의 스택(`AppError`의 `cause` 체인 포함)을 로그에 남김. `config/errors.ts`/`errorHandler` 계열에서 참조 — 운영 환경에서 민감한 내부 스택 노출을 막기 위한 스위치. |

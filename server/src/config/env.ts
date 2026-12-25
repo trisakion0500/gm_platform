@@ -59,7 +59,7 @@ export const env = {
     accessExpiresIn: jwtAccessExpiresIn, // 기본 TTL 15분
     refreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN ?? "7d", // 기본 TTL 7일
   },
-  encryptionKey: process.env.ENCRYPTION_KEY!, // phone_number 등 AES-256-CBC 암호화 키 (32바이트 hex)
+  encryptionKey: process.env.ENCRYPTION_KEY!, // phone_number 등 AES-256-GCM 암호화 키 (32바이트 hex)
   cors: {
     allowedOrigins: process.env.CORS_ALLOWED_ORIGINS!.split(","),
   },

@@ -34,7 +34,8 @@ GM-Tool 데이터베이스 스키마 정의 문서
 - `created_by` / `updated_by` 컬럼 없음 (의도적 설계)
   - 시드 데이터는 특정 사용자가 없는 상태에서 생성됨
   - 이후 생성/수정 주체는 항상 SUPER_ADMIN 이며 `log_audit` 로 추적
-- `api_key` — GM Platform이 발급하는 X-API-Key. `user.phone_number`와 동일한 AES-256-CBC 암호화 저장(nullable, 미발급 시 NULL). 평문은 발급 응답에만 1회 노출되고 이후 조회는 `has_api_key`(0/1) 파생값만 반환 — 암호문 자체는 어떤 API 응답에도 노출하지 않는다. `api_base_url` 변경 시(`SP_UPDATE_PROJECT_CONNECTION`) 같은 트랜잭션에서 자동 NULL 폐기된다.
+- `api_key` — GM Platform이 발급하는 X-API-Key. `user.phone_number`와 동일한 AES-256-GCM 암호화 저장(nullable, 미발급 시 NULL). 평문은 발급 응답에만 1회 노출되고 이후 조회는 `has_api_key`(0/1) 파생값만 반환 — 암호문 자체는 어떤 API 응답에도 노출하지 않는다. `api_base_url` 변경 시(`SP_UPDATE_PROJECT_CONNECTION`) 같은 트랜잭션에서 자동 NULL 폐기된다. 암호화 시 AAD(추가 인증 데이터)로 `"project.api_key:{project_id}"`를 묶어, 다른 프로젝트의 `api_key` 암호문을 이 프로젝트의 컬럼에 그대로 옮겨 붙여도 복호화가 실패한다.
+- `phone_number`(user) — 암호화 시 AAD로 `"user.phone_number"`(고정 문자열)만 묶는다. `user_id`를 AAD에 포함하지 않는 이유는 회원가입 시점엔 아직 `user_id`가 발급되지 않아서다 — 따라서 **서로 다른 사용자 간 `phone_number` 암호문을 바꿔치기해도 복호화 자체는 성공한다**(값이 뒤바뀐 채로). DB 쓰기 권한을 가진 공격자를 막는 기능이 아니라 "다른 용도(`project.api_key`)의 암호문을 옮겨 붙이는 실수/공격"만 막는 한계임을 전제로 한다.
 
 ---
 
@@ -505,7 +506,7 @@ before_json / after_json 저장 시 아래 필드는 보안상 마스킹하여 �
 
 > 실제 구현은 `password_hash`를 애초에 SELECT하지 않는 방식(`SP_GET_USER`/`SP_GET_USER_BY_ID`)으로 감사 로그 대상 Row에서 제외한다 — 별도로 `"***"` 문자열을 대입하는 마스킹 로직은 아니지만 최종적으로 감사 로그에 노출되지 않는 결과는 동일하다.
 >
-> `user.phone_number`는 마스킹 대상이 아니며, DB에 저장된 AES-256-CBC 암호문(Base64) 그대로 before_json/after_json에 기록된다(평문 복호화는 API 응답 시점에만 수행). 암호문 자체이므로 그대로 기록해도 평문 노출은 없다.
+> `user.phone_number`는 마스킹 대상이 아니며, DB에 저장된 AES-256-GCM 암호문(Base64) 그대로 before_json/after_json에 기록된다(평문 복호화는 API 응답 시점에만 수행). 암호문 자체이므로 그대로 기록해도 평문 노출은 없다.
 
 적용 대상
 

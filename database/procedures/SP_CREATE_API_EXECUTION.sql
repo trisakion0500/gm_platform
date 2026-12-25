@@ -19,6 +19,10 @@ BEGIN
 -- 수정 : 2026-09-29 trisakion - i_is_update 추가. 1이면 response_view_type=3 + update_endpoint 필수(30003)
 --        검증 후 update_endpoint를 endpoint 스냅샷으로 사용 — 편집 그리드 저장 버튼이 같은 api_id를
 --        그대로 호출해 승인/이력/감사 파이프라인을 조회 실행과 동일하게 타도록 함(별도 저장용 API 불필요)
+-- 수정 : 2026-12-25 trisakion - 최종 SELECT에 v_project_id AS project_id 추가. api_key(AES-256-GCM)를
+--        복호화하려면 암호화 시점과 동일한 AAD("project.api_key:{project_id}")가 필요한데, 이 SP가
+--        project_id를 반환하지 않으면 서비스 레이어가 복호화를 못 한다 — api_base_url/api_key만 반환하던
+--        기존 계약에 project_id를 추가
 -- 내용 : API 실행 이력 생성
 --        api 존재·활성 검사 (31006, 30003)
 --        i_is_update=1인데 response_view_type != 3 또는 update_endpoint 없음 (30003)
@@ -137,7 +141,7 @@ BEGIN
                ae.`request_user_id`, ae.`approve_user_id`, ae.`status`,
                ae.`request_json`, ae.`response_data`, ae.`reject_reason`, ae.`error_message`,
                ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`updated_at`,
-               v_api_base_url AS api_base_url, v_api_key AS api_key, v_is_immediate AS is_immediate
+               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id, v_is_immediate AS is_immediate
         FROM `api_execution` ae
         WHERE ae.`api_execution_id` = LAST_INSERT_ID();
 

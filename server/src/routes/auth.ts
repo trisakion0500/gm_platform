@@ -26,7 +26,7 @@ const router = Router();
  *               password:             { type: string, format: password, example: 'P@ssw0rd' }
  *               user_name:            { type: string, example: 홍길동 }
  *               email:                { type: string, format: email, example: john@example.com }
- *               phone_number:         { type: string, example: '010-1234-5678', description: '서버에 AES-256-CBC로 암호화되어 저장됨' }
+ *               phone_number:         { type: string, example: '010-1234-5678', description: '서버에 AES-256-GCM으로 암호화되어 저장됨' }
  *               department:           { type: string, nullable: true, example: 개발팀, description: '부서 (선택)' }
  *               position:             { type: string, nullable: true, example: 사원, description: '직급 (선택)' }
  *     responses:

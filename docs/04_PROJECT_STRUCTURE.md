@@ -130,7 +130,7 @@ server/
 │   ├── utils/
 │   │   ├── jwt.ts           # Access Token / Refresh Token 발급 및 검증
 │   │   ├── bcrypt.ts        # 비밀번호 해시 생성 및 비교
-│   │   ├── crypto.ts        # AES-256-CBC 암호화/복호화 (user.phone_number 등 개인정보)
+│   │   ├── crypto.ts        # AES-256-GCM 암호화/복호화 (user.phone_number 등 개인정보)
 │   │   ├── mask.ts          # 로그 등에서 민감 값 마스킹
 │   │   ├── response.ts      # 공통 응답 포맷 생성 (success / error)
 │   │   ├── logger.ts        # log4js 로거 인스턴스 획득 + exitAfterFlush()(정상 종료 시 flush 대기 후 process.exit)
@@ -139,8 +139,10 @@ server/
 │   │   └── auditDiffText.ts # before_json/after_json diff를 감사로그 검색용 문장으로 합성 (gm_logs 임베딩 텍스트)
 │   │
 │   ├── scripts/
-│   │   ├── encrypt.ts       # `npm run encrypt -- "평문"` — ENCRYPTION_KEY로 값을 암호화해 출력 (시드 데이터 생성용)
-│   │   └── fixSeedPhone.ts  # `npm run fix-seed-phone` — ENCRYPTION_KEY 교체 시 시드 계정(user_id 1~4) phone_number 재암호화
+│   │   ├── encrypt.ts            # `npm run encrypt -- "평문" <project.api_key|user.phone_number> [project_id]` — ENCRYPTION_KEY로 값을 암호화해 출력 (시드 데이터 생성용)
+│   │   ├── fixSeedPhone.ts       # `npm run fix-seed-phone` — ENCRYPTION_KEY 교체 시 시드 계정(user_id 1~4) phone_number 재암호화 (빈 DB 전용, 03_DEV_SETUP.md 참고)
+│   │   ├── migrateEncryption.ts  # `npm run migrate-encryption [-- --apply]` — 기존 DB의 AES-256-CBC 암호문을 AES-256-GCM으로 일괄 전환 (기본 dry-run, 03_DEV_SETUP.md 4.2.2 참고)
+│   │   └── migrateEncryption.dbtest.ts  # migrateEncryption.ts의 DB 연동 테스트(npm run test:migration, CI 전용 — 로컬 실행 시 항상 skip)
 │   │
 │   ├── jobs/
 │   │   ├── sessionCleanup.job.ts     # node-cron 기반 만료 세션 정리 잡 (SESSION_CLEANUP_CRON 주기, runExclusive로 인스턴스 간 중복 실행 방지)

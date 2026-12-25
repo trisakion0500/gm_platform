@@ -37,6 +37,14 @@ jobs:
         working-directory: ${{ matrix.dir }}
         run: npm run build
 
+      # DB가 필요 없는 순수 유닛테스트(crypto.ts 등) — server에만 존재하므로 이 매트릭스 레그에서만 실행.
+      # env.ts가 import 시점에 필수 환경변수를 요구하지만, 각 테스트 파일이 비어있을 때만 더미값을
+      # 자체 주입하므로(crypto.test.ts 참고) 이 job에 별도 env를 추가할 필요가 없다.
+      - name: server 유닛 테스트
+        if: matrix.dir == 'server'
+        working-directory: server
+        run: npm test
+
   server-integration-test:
     name: server 통합 테스트 (MySQL, Redis=${{ matrix.redis_enabled }})
     runs-on: ubuntu-latest
@@ -96,7 +104,7 @@ jobs:
       LOG_DB_NAME: gm_platform_log
       JWT_SECRET: your_jwt_secret_key
       CORS_ALLOWED_ORIGINS: http://localhost:5173
-      # 32바이트 hex 더미값(전부 0 — 실제 운영 키 아님) — phone_number AES-256-CBC 암호화 등 형식 검증용
+      # 32바이트 hex 더미값(전부 0 — 실제 운영 키 아님) — phone_number AES-256-GCM 암호화 등 형식 검증용
       ENCRYPTION_KEY: "0000000000000000000000000000000000000000000000000000000000000000"
       LOG_DEBUG_ERRORS: "false"
       SWAGGER_ENABLED: "false"
@@ -126,6 +134,14 @@ jobs:
       - name: server 빌드
         working-directory: server
         run: npm run build
+
+      # 마이그레이션 스크립트(migrateEncryption.ts)의 DB 연동 테스트 — gm_platform이 아니라 이 테스트가
+      # 자체적으로 만들고 끝에 지우는 전용 스키마(gm_platform_migration_test)에서만 동작한다.
+      # GitHub Actions가 모든 job에 자동으로 주입하는 CI=true로 "로컬 개발 DB에는 절대 붙지 않는다"는
+      # 가드가 걸려있어, redis_enabled 매트릭스 두 레그 모두에서 돌아도 안전하다(중복 실행만 될 뿐).
+      - name: server 마이그레이션 스크립트 DB 테스트
+        working-directory: server
+        run: npm run test:migration
 
       - name: MySQL 클라이언트 설치
         run: sudo apt-get update && sudo apt-get install -y mysql-client
