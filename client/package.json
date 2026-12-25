@@ -19,7 +19,7 @@
     "react-hook-form": "7.94.0",
     "react-router-dom": "7.18.8",
     "xlsx": "0.18.5",
-    "zustand": "5.1.0"
+    "zustand": "5.1.1"
   },
   "devDependencies": {
     "@types/react": "19.3.4",
