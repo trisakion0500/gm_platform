@@ -4,6 +4,8 @@
 
 > 게임 서비스 운영을 위한 데이터 기반 GM-Tool 플랫폼
 
+**[다이어그램 보기](https://trisakion0500.github.io/gm_platform/diagrams/)** — 아키텍처 · API 등록 단계 · 운영자 실행 흐름
+
 ---
 
 ## 요약
