@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>GM Platform 다이어그램</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  :root {
+    --bg: #f6f7f9;
+    --fg: #1f2328;
+    --muted: #57606a;
+    --line: #d0d7de;
+    --tab: #ffffff;
+    --active: #0969da;
+    --active-fg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0d1117;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --line: #30363d;
+      --tab: #161b22;
+      --active: #2f81f7;
+      --active-fg: #ffffff;
+    }
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  }
+  header { padding: 16px 16px 0; }
+  h1 { margin: 0 0 4px; font-size: 1.3rem; }
+  p.basis {
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 0.82rem;
+  }
+  nav[role="tablist"] {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 8px;
+  }
+  nav a {
+    flex: 0 0 auto;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 8px 14px;
+    font-size: 0.9rem;
+    text-decoration: none;
+    color: var(--fg);
+    background: var(--tab);
+    white-space: nowrap;
+  }
+  nav a[aria-selected="true"] {
+    background: var(--active);
+    color: var(--active-fg);
+    border-color: var(--active);
+  }
+  nav a:focus-visible {
+    outline: 2px solid var(--active);
+    outline-offset: 2px;
+  }
+  main { flex: 1; min-height: 0; }
+  #view {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: var(--bg);
+  }
+  @media (max-width: 600px) {
+    header { padding: 10px 10px 0; }
+    nav a { padding: 8px 10px; font-size: 0.85rem; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>GM Platform 다이어그램</h1>
+  <p class="basis">기준일 2026-12-25 · 이 날짜의 코드를 기준으로 작성했습니다. 이후 변경된 내용은 GitHub 저장소가 우선합니다.</p>
+  <nav role="tablist" aria-label="다이어그램">
+    <a href="#architecture" role="tab" data-src="architecture.html">아키텍처</a>
+    <a href="#lifecycle" role="tab" data-src="api-registration-lifecycle.html">API 등록 단계</a>
+    <a href="#workflow" role="tab" data-src="operator-workflow.html">운영자 실행 흐름</a>
+  </nav>
+</header>
+<main>
+  <iframe id="view" title="GM Platform 다이어그램"></iframe>
+</main>
+<script>
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('nav a'));
+  var view = document.getElementById('view');
+  var media = window.matchMedia('(prefers-color-scheme: dark)');
+
+  function show() {
+    var tab = tabs.filter(function (t) { return t.hash === location.hash; })[0] || tabs[0];
+    tabs.forEach(function (t) { t.setAttribute('aria-selected', t === tab ? 'true' : 'false'); });
+    var theme = media.matches ? 'dark' : 'light';
+    var src = tab.getAttribute('data-src') + '?theme=' + theme;
+    if (view.getAttribute('src') !== src)
+      view.setAttribute('src', src);
+    view.title = tab.textContent;
+  }
+
+  window.addEventListener('hashchange', show);
+  media.addEventListener('change', show);
+  show();
+</script>
+</body>
+</html>
