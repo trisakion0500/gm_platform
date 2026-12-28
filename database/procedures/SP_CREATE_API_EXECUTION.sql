@@ -23,6 +23,9 @@ BEGIN
 --        복호화하려면 암호화 시점과 동일한 AAD("project.api_key:{project_id}")가 필요한데, 이 SP가
 --        project_id를 반환하지 않으면 서비스 레이어가 복호화를 못 한다 — api_base_url/api_key만 반환하던
 --        기존 계약에 project_id를 추가
+-- 수정 : 2026-12-28 trisakion - idempotency_key(UUID) 생성 후 저장 + 최종 SELECT에 반환 추가. 게임서버가
+--        X-GM-Idempotency-Key로 재전송(타임아웃 후 재시도 등)을 중복 처리하지 않도록 매 실행 생성 시점에
+--        한 번만 발급한다 — 클라이언트 응답에는 포함하지 않는다(서비스 레이어가 destructure로 제외)
 -- 내용 : API 실행 이력 생성
 --        api 존재·활성 검사 (31006, 30003)
 --        i_is_update=1인데 response_view_type != 3 또는 update_endpoint 없음 (30003)
@@ -31,11 +34,13 @@ BEGIN
 --        api_stage 역할 접근 검사 (20001, 프로젝트 실제 권한 기준)
 --        프로젝트 company 접근 검사 (20001, SUPER_ADMIN 제외)
 --        api_name/endpoint(is_update에 따라 endpoint 또는 update_endpoint)/is_update_execution 스냅샷 저장
+--        idempotency_key = UUID() 발급
 --        is_immediate: is_required_approval=0 또는 OPERATOR(40) 아닌 경우 1 (프로젝트 실제 권한 기준)
 -- 테이블 적용 순서 : api_execution
 -- --------------------------------- --
 
     DECLARE v_now                   DATETIME      DEFAULT NOW();
+    DECLARE v_idempotency_key       CHAR(36)      DEFAULT UUID();
     DECLARE v_api_name              VARCHAR(200);
     DECLARE v_endpoint              VARCHAR(500);
     DECLARE v_update_endpoint       VARCHAR(500);
@@ -127,10 +132,10 @@ BEGIN
         START TRANSACTION;
 
             INSERT INTO `api_execution` (
-                `api_id`, `api_name`, `endpoint`, `is_required_approval`, `is_update_execution`,
+                `api_id`, `api_name`, `endpoint`, `is_required_approval`, `is_update_execution`, `idempotency_key`,
                 `request_user_id`, `status`, `request_json`, `requested_at`, `updated_at`
             ) VALUES (
-                i_api_id, v_api_name, v_target_endpoint, v_is_required_approval, i_is_update,
+                i_api_id, v_api_name, v_target_endpoint, v_is_required_approval, i_is_update, v_idempotency_key,
                 i_request_user_id, 10, i_request_json, v_now, v_now
             );
 
@@ -141,7 +146,8 @@ BEGIN
                ae.`request_user_id`, ae.`approve_user_id`, ae.`status`,
                ae.`request_json`, ae.`response_data`, ae.`reject_reason`, ae.`error_message`,
                ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`updated_at`,
-               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id, v_is_immediate AS is_immediate
+               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id, v_is_immediate AS is_immediate,
+               ae.`idempotency_key` AS idempotency_key
         FROM `api_execution` ae
         WHERE ae.`api_execution_id` = LAST_INSERT_ID();
 

@@ -46,3 +46,7 @@ export function rejectApiExecution(apiExecutionId: number, rejectReason?: string
 export function cancelApiExecution(apiExecutionId: number, rejectReason: string): Promise<null> {
   return axiosInstance.post(`/api-executions/${apiExecutionId}/cancel`, { reject_reason: rejectReason }).then(unwrap<null>);
 }
+
+export function retryApiExecution(apiExecutionId: number): Promise<ApiExecutionRow> {
+  return axiosInstance.post(`/api-executions/${apiExecutionId}/retry`).then(unwrap<ApiExecutionRow>);
+}

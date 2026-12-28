@@ -73,6 +73,17 @@ function CheckLogSearchContains($label, $r, $logAuditId, $shouldContain) {
   }
 }
 
+# 실행 이력 응답의 특정 필드 값을 기대값과 비교 (13C. 멱등 키/다시 보내기 전용)
+function CheckEq($label, $actual, $expected) {
+  if ($actual -eq $expected) {
+    $script:PASS++
+    Write-Host "  [PASS] $label" -ForegroundColor Green
+  } else {
+    $script:FAIL++
+    Write-Host "  [FAIL] $label  (actual=$actual, expected=$expected)" -ForegroundColor Red
+  }
+}
+
 function Section($title) {
   Write-Host ""
   Write-Host "================================================================" -ForegroundColor Cyan
@@ -1125,6 +1136,118 @@ Check "승인대기 목록 교차프로젝트(B) 차단 #3" (Req GET "/api-execu
 
 $penBSA = Req GET "/api-executions/pending?project_id=$SCOPE_PID_B&page=1&page_size=20" $null $TOKEN
 if ($penBSA.data.total_count -lt 1) { $script:FAIL++; Write-Host "  [FAIL] SUPER_ADMIN 승인대기 목록(B) 조회 실패 (실제로 SCOPE_PEND_B1이 PENDING으로 남아있어야 함)" -ForegroundColor Red } else { $script:PASS++; Write-Host "  [PASS] SUPER_ADMIN 승인대기 목록(B) 조회 확인 (total_count=$($penBSA.data.total_count))" -ForegroundColor Green }
+
+# ============================================================
+# 13C. API EXECUTION 멱등 키 / 다시 보내기
+# ============================================================
+# CI에는 test_game_server가 없으므로, 응답이 오지 않는 주소(127.0.0.1:1)를 향한 프로젝트로
+# "결과를 모르는 실패(is_result_unknown=1)" 상태를 로컬/CI 동일하게 재현한다(연결 거부 → 무응답과 동일 분류).
+Section "13C. API EXECUTION 멱등 키 / 다시 보내기"
+
+$rp = Check "다시보내기 테스트 프로젝트 생성" (Req POST /projects @{ company_id=2; project_code="RETRY_$TS"; project_name="RetryTestProject"; api_base_url="http://127.0.0.1:1" } $TOKEN)
+$RETRY_PID = $rp.data.project_id
+
+Check "역할 부여 - dev@retry" (Req POST /user-roles @{ user_id=2; project_id=$RETRY_PID; role_code=20 } $TOKEN)
+Check "역할 부여 - apv@retry" (Req POST /user-roles @{ user_id=3; project_id=$RETRY_PID; role_code=30 } $TOKEN)
+Check "역할 부여 - op@retry"  (Req POST /user-roles @{ user_id=4; project_id=$RETRY_PID; role_code=40 } $TOKEN)
+
+# OPERATOR 본인-vs-타인 검증용 제2 operator
+$RU_OP2 = "retryop2_$TS"
+Check "다시보내기 사용자 가입 - op2" (Req POST /auth/signup @{ company_id=2; login_id=$RU_OP2; password="test1234!"; user_name="RetryOp2"; email="retryop2_${TS}@test.com"; phone_number="010-2000-0001" })
+$ru2List = Req GET "/users?page=1&page_size=100" $null $TOKEN
+$RUID_OP2 = ($ru2List.data.items | Where-Object { $_.login_id -eq $RU_OP2 }).user_id
+Check "다시보내기 사용자 승인 - op2" (Req POST /users/$RUID_OP2/approve $null $TOKEN)
+Check "역할 부여 - op2@retry" (Req POST /user-roles @{ user_id=$RUID_OP2; project_id=$RETRY_PID; role_code=40 } $TOKEN)
+$TOKEN_RETRY_OP2 = (Req POST /auth/login @{ login_id=$RU_OP2; password="test1234!" }).data.access_token
+
+# --- 즉시실행 API (연결 실패 유도) ---
+$ria = Check "다시보내기 즉시실행 API 생성" (Req POST /apis @{ project_id=$RETRY_PID; api_code="RETRY_IMMED_$TS"; api_name="RetryImmedAPI"; endpoint="/get-user"; is_required_approval=0 } $TOKEN)
+$RAID_IMMED = $ria.data.api_id
+Check "다시보내기 즉시실행 API stage40" (Req PATCH /apis/$RAID_IMMED @{ api_stage=40 } $TOKEN)
+
+# -------------------------------------------------------
+# Flow G: 연결 실패 → is_result_unknown=1, is_retryable=1, idempotency_key 미노출
+# -------------------------------------------------------
+$g1 = Check "연결실패 실행 OP" (Req POST /apis/$RAID_IMMED/execute @{ request_json=@{ user_id=1 } } $TOKEN_OP)
+CheckEq "연결실패 실행 status=50"             $g1.data.status 50
+CheckEq "연결실패 실행 is_result_unknown=1"   $g1.data.is_result_unknown 1
+CheckEq "연결실패 실행 is_retryable=1"        $g1.data.is_retryable 1
+CheckEq "연결실패 실행 응답에 idempotency_key 미노출" ($g1.data.PSObject.Properties.Name -contains "idempotency_key") $false
+$RETRY_EXEC_ID = $g1.data.api_execution_id
+
+# -------------------------------------------------------
+# Flow H: 다시 보내기 권한 — 본인(OP)만 가능, 타인/교차프로젝트는 31009
+# -------------------------------------------------------
+Check "다시보내기 차단 - 타인(OP2) #1" (Req POST /api-executions/$RETRY_EXEC_ID/retry $null $TOKEN_RETRY_OP2) 31009
+Check "다시보내기 차단 - 타인(OP2) #2" (Req POST /api-executions/$RETRY_EXEC_ID/retry $null $TOKEN_RETRY_OP2) 31009
+Check "다시보내기 차단 - 타인(OP2) #3" (Req POST /api-executions/$RETRY_EXEC_ID/retry $null $TOKEN_RETRY_OP2) 31009
+# $TOKEN_SCOPE_EXEC(13A)는 SCOPE_PID_A/B에만 역할이 있고 RETRY_PID에는 역할이 없음 — 교차 프로젝트 차단
+Check "다시보내기 차단 - 교차프로젝트 역할자 #1" (Req POST /api-executions/$RETRY_EXEC_ID/retry $null $TOKEN_SCOPE_EXEC) 31009
+Check "다시보내기 차단 - 교차프로젝트 역할자 #2" (Req POST /api-executions/$RETRY_EXEC_ID/retry $null $TOKEN_SCOPE_EXEC) 31009
+Check "다시보내기 차단 - 교차프로젝트 역할자 #3" (Req POST /api-executions/$RETRY_EXEC_ID/retry $null $TOKEN_SCOPE_EXEC) 31009
+
+$listBefore = Req GET "/api-executions?project_id=$RETRY_PID&page=1&page_size=100" $null $TOKEN
+$h1 = Check "다시보내기 본인(OP) 실행" (Req POST /api-executions/$RETRY_EXEC_ID/retry $null $TOKEN_OP)
+$listAfter = Req GET "/api-executions?project_id=$RETRY_PID&page=1&page_size=100" $null $TOKEN
+CheckEq "다시보내기 후 같은 api_execution_id 유지" $h1.data.api_execution_id $RETRY_EXEC_ID
+CheckEq "다시보내기 후 retry_count=1"            $h1.data.retry_count 1
+CheckEq "다시보내기 후에도 status=50(여전히 무응답)" $h1.data.status 50
+CheckEq "다시보내기 후에도 is_result_unknown=1(실패 종류 무관)" $h1.data.is_result_unknown 1
+CheckEq "다시보내기로 새 이력 행이 생기지 않음"      $listAfter.data.total_count $listBefore.data.total_count
+CheckEq "다시보내기 응답에도 idempotency_key 미노출" ($h1.data.PSObject.Properties.Name -contains "idempotency_key") $false
+
+# --- 승인필요 API (재승인 없이 다시 보내기 — 원 승인자 유지 검증용) ---
+$ra2 = Check "다시보내기 승인필요 API 생성" (Req POST /apis @{ project_id=$RETRY_PID; api_code="RETRY_APPR_$TS"; api_name="RetryApprAPI"; endpoint="/get-user"; is_required_approval=1 } $TOKEN)
+$RAID_APPR = $ra2.data.api_id
+Check "다시보내기 승인필요 API stage40" (Req PATCH /apis/$RAID_APPR @{ api_stage=40 } $TOKEN)
+
+# -------------------------------------------------------
+# Flow I: 승인 거친 실행이 연결 실패 → 다시 보내기 시 재승인 없이 원 승인자 유지
+# -------------------------------------------------------
+$i1 = Check "다시보내기용 승인대기 생성" (Req POST /apis/$RAID_APPR/execute @{ request_json=@{ user_id=1 } } $TOKEN_OP)
+$RETRY_APPR_EXEC_ID = $i1.data.api_execution_id
+$i2 = Check "승인 APV (연결실패로 이어짐)" (Req POST /api-executions/$RETRY_APPR_EXEC_ID/approve $null $TOKEN_APV)
+CheckEq "승인 후 연결실패 status=50"           $i2.data.status 50
+CheckEq "승인 후 연결실패 is_result_unknown=1" $i2.data.is_result_unknown 1
+$i3 = Check "원 요청자(OP) 다시 보내기 - 재승인 없이 진행" (Req POST /api-executions/$RETRY_APPR_EXEC_ID/retry $null $TOKEN_OP)
+CheckEq "다시 보내기 후 원 승인자 유지" $i3.data.approve_user_name $i2.data.approve_user_name
+CheckEq "다시 보내기 후 retry_count=1" $i3.data.retry_count 1
+
+# -------------------------------------------------------
+# Flow J: PENDING 상태는 다시 보내기 대상 아님 → 31009
+# -------------------------------------------------------
+$j1 = Check "다시보내기 대상 아닌 PENDING 생성" (Req POST /apis/$RAID_APPR/execute @{ request_json=@{ user_id=1 } } $TOKEN_OP)
+$PENDING_NO_RETRY_ID = $j1.data.api_execution_id
+Check "PENDING 다시보내기 차단 #1" (Req POST /api-executions/$PENDING_NO_RETRY_ID/retry $null $TOKEN_OP) 31009
+Check "PENDING 다시보내기 차단 #2" (Req POST /api-executions/$PENDING_NO_RETRY_ID/retry $null $TOKEN_OP) 31009
+Check "PENDING 다시보내기 차단 #3" (Req POST /api-executions/$PENDING_NO_RETRY_ID/retry $null $TOKEN_OP) 31009
+
+# -------------------------------------------------------
+# Flow K: EDITABLE_GRID 저장(is_update_execution=1) 실행은 다시 보내기 대상 아님 → is_retryable=0, 31009
+# -------------------------------------------------------
+$egr = Check "다시보내기 EDITABLE_GRID API 생성" (Req POST /apis @{ project_id=$RETRY_PID; api_code="RETRY_EG_$TS"; api_name="RetryEgAPI"; endpoint="/get-user-list"; response_view_type=3; update_endpoint="/get-user" } $TOKEN)
+$RAID_EG = $egr.data.api_id
+Check "다시보내기 EDITABLE_GRID API stage40" (Req PATCH /apis/$RAID_EG @{ api_stage=40 } $TOKEN)
+$k1 = Check "EDITABLE_GRID 저장 연결실패" (Req POST /apis/$RAID_EG/execute @{ request_json=@{ data=@(@{ user_id=1 }) }; is_update=1 } $TOKEN)
+CheckEq "EDITABLE_GRID 저장 연결실패 is_result_unknown=1" $k1.data.is_result_unknown 1
+CheckEq "EDITABLE_GRID 저장 실패는 is_retryable=0"        $k1.data.is_retryable 0
+$EG_EXEC_ID = $k1.data.api_execution_id
+Check "EDITABLE_GRID 저장 다시보내기 차단 #1" (Req POST /api-executions/$EG_EXEC_ID/retry $null $TOKEN) 31009
+Check "EDITABLE_GRID 저장 다시보내기 차단 #2" (Req POST /api-executions/$EG_EXEC_ID/retry $null $TOKEN) 31009
+Check "EDITABLE_GRID 저장 다시보내기 차단 #3" (Req POST /api-executions/$EG_EXEC_ID/retry $null $TOKEN) 31009
+
+# -------------------------------------------------------
+# Flow L: 비활성 API는 다시 보내기 불가 → 30003
+# -------------------------------------------------------
+$lia = Check "다시보내기 비활성화검증 API 생성" (Req POST /apis @{ project_id=$RETRY_PID; api_code="RETRY_INACTIVE_$TS"; api_name="RetryInactiveAPI"; endpoint="/get-user"; is_required_approval=0 } $TOKEN)
+$RAID_INACTIVE = $lia.data.api_id
+Check "다시보내기 비활성화검증 API stage40" (Req PATCH /apis/$RAID_INACTIVE @{ api_stage=40 } $TOKEN)
+$l1 = Check "비활성화 대상 연결실패 실행" (Req POST /apis/$RAID_INACTIVE/execute @{ request_json=@{ user_id=1 } } $TOKEN)
+$INACTIVE_EXEC_ID = $l1.data.api_execution_id
+Check "다시보내기 대상 API 비활성화" (Req PATCH /apis/$RAID_INACTIVE @{ status=0 } $TOKEN)
+Check "비활성 API 다시보내기 차단 #1" (Req POST /api-executions/$INACTIVE_EXEC_ID/retry $null $TOKEN) 30003
+Check "비활성 API 다시보내기 차단 #2" (Req POST /api-executions/$INACTIVE_EXEC_ID/retry $null $TOKEN) 30003
+Check "비활성 API 다시보내기 차단 #3" (Req POST /api-executions/$INACTIVE_EXEC_ID/retry $null $TOKEN) 30003
 
 # ============================================================
 # 14. AUDIT LOG

@@ -21,7 +21,8 @@ export function registerExecuteApiTool(server: McpServer): void {
     "execute_api",
     {
       title: "API 실행",
-      description: "등록된 API를 실행한다. 승인이 필요하면 PENDING 상태로 등록되며, 승인/반려는 GM Platform 화면에서 처리된다.",
+      description: "등록된 API를 실행한다. 승인이 필요하면 PENDING 상태로 등록되며, 승인/반려는 GM Platform 화면에서 처리된다. " +
+        "응답의 is_result_unknown=1이면 다시 실행하지 말고 GM 화면의 실행 이력에서 다시 보내기를 쓴다.",
       inputSchema,
     },
     safeTool<{ api_id: number; request_json: Record<string, unknown> }>(({ api_id, request_json }) =>

@@ -12,7 +12,7 @@
 
 - **한 줄 요약**: 백엔드 개발자가 프론트엔드 코드 없이 API 정의만으로 GM-Tool 화면을 자동 생성하는 멀티테넌트(회사→프로젝트→API) 운영 플랫폼
 - **핵심 스택**: Node.js 22 + Express + TypeScript + MySQL 8.4(Stored Procedure/Function 전용) · React 19 + Vite + Ant Design · Qdrant + 로컬 임베딩(RAG 검색) · MCP(Claude Code/Desktop 연동)
-- **정량 성과**: API 통합 테스트 **764/764 PASS**(로컬, 3회 반복) · **GitHub Actions CI는 701/701 PASS**(rag_server 연동 3개 섹션 제외, 아래 "현재 상태" 참고) · MCP tool 역할별 게이팅 SUPER_ADMIN 33개/DEVELOPER 23개/APPROVER 16개/OPERATOR 12개 · RAG 임베딩 모델 교체로 "기술 스택" 질의 순위 471위→2위(코퍼스 1093건 기준) 개선
+- **정량 성과**: API 통합 테스트 **GitHub Actions CI 756/756 PASS**(3회 반복, rag_server 연동 3개 섹션 제외, 아래 "현재 상태" 참고) · MCP tool 역할별 게이팅 SUPER_ADMIN 33개/DEVELOPER 23개/APPROVER 16개/OPERATOR 12개 · RAG 임베딩 모델 교체로 "기술 스택" 질의 순위 471위→2위(코퍼스 1093건 기준) 개선
 
 ---
 
@@ -77,7 +77,7 @@
 - **문제**: JWT의 `role_code`는 로그인 시점 "가진 프로젝트 중 최고 권한"(MIN) 하나로 고정된다 — A프로젝트 DEVELOPER가 B프로젝트에서도 DEVELOPER 권한을 행세할 수 있는 구조적 허점
 - **왜 어려웠는가**: 서비스 레이어가 별도 SP 호출로 권한을 검증한 뒤 실제 쓰기 SP를 또 호출하는 2단계(check-then-act) 구조였는데, 그 사이 관리자가 권한을 회수해도 이미 시작된 요청은 통과되는 TOCTOU 레이스 창이 있었다
 - **해결**: 권한 재검증을 SP 내부로 이관해 "검증+쓰기"를 단일 트랜잭션으로 원자화. 반복되는 검증 로직은 `FN_GET_PROJECT_ROLE_CODE`/`FN_IS_PROJECT_DEVELOPER` 등 재사용 가능한 Function으로 공용화해 API/CodeGroup/CodeItem/ProjectConnection/ApiKey 등 12개 SP에 동일 패턴 적용
-- **결과**: TOCTOU 창 자체를 제거(기존 스코핑 회귀 테스트로 검증). 이 리팩터링 과정에서 Function 재사용 중 실제 NULL 비교 권한우회 버그를 실측으로 발견해 함께 수정. 전체 API 통합 테스트 3회 반복 **764/764 PASS**
+- **결과**: TOCTOU 창 자체를 제거(기존 스코핑 회귀 테스트로 검증). 이 리팩터링 과정에서 Function 재사용 중 실제 NULL 비교 권한우회 버그를 실측으로 발견해 함께 수정. 전체 API 통합 테스트 3회 반복 **(CI 기준) 756/756 PASS**
 
 ### 3. RAG 검색 품질 — 임베딩 모델 anisotropy(hubness)
 
@@ -262,8 +262,8 @@ AI는 문서 초안 작성과 반복적인 코드 작업의 속도를 높이는 
 ## 현재 상태
 
 - ✅ 설계 문서 전체 완료 — DB 설계 / API 명세 / 권한 설계 / 화면 목록 / 레이아웃 (`docs/` 01~16)
-- ✅ Backend API 전체 구현 — Auth/Company/Project/User/UserRole/API/APIExecution/CodeGroup/CodeItem/AuditLog, Swagger UI 포함. 통합 테스트 **764/764 PASS**(로컬, 3회 반복)
-- ✅ GitHub Actions CI 구축 완료([.github/workflows/ci.yml](.github/workflows/ci.yml)) — PR/main push마다 6개 디렉토리(server/client/rag_server/test_game_server/mcp_server_dev/mcp_server_pc) 타입체크·빌드 + server는 MySQL 8.4 service container에 스키마/SP를 처음부터 적재하고 실제로 기동해 `tests/api_test.ps1`을 실행. **CI에서는 701/701 PASS**(`-SkipRagTests` 옵션으로 14B/14C/14D의 rag_server 연동 3개 섹션 63건 제외 — Dependabot PR은 secret을 못 읽어 rag_server/Qdrant를 CI에 띄우지 않기로 결정했기 때문). Claude API(`generate-request`) 호출은 애초에 `api_test.ps1`에 포함되어 있지 않아 별도 제외 처리가 필요 없었음. 통합 테스트 잡은 `REDIS_ENABLED: [false, true]` 매트릭스로 같은 701건을 세션캐시·로그인리미터 인메모리 폴백 경로/Redis 실연동 경로 양쪽으로 돌려 두 경로 모두 검증(Redis는 Dependabot 환경 제약상 비밀번호 없이 띄움 — 인증 자체는 검증 대상 아님)
+- ✅ Backend API 전체 구현 — Auth/Company/Project/User/UserRole/API/APIExecution/CodeGroup/CodeItem/AuditLog, Swagger UI 포함. 통합 테스트(비-RAG) **756/756 PASS**(로컬, 3회 반복)
+- ✅ GitHub Actions CI 구축 완료([.github/workflows/ci.yml](.github/workflows/ci.yml)) — PR/main push마다 6개 디렉토리(server/client/rag_server/test_game_server/mcp_server_dev/mcp_server_pc) 타입체크·빌드 + server는 MySQL 8.4 service container에 스키마/SP를 처음부터 적재하고 실제로 기동해 `tests/api_test.ps1`을 실행. **CI에서는 756/756 PASS**(`-SkipRagTests` 옵션으로 14B/14C/14D의 rag_server 연동 3개 섹션 93건 제외 — Dependabot PR은 secret을 못 읽어 rag_server/Qdrant를 CI에 띄우지 않기로 결정했기 때문). Claude API(`generate-request`) 호출은 애초에 `api_test.ps1`에 포함되어 있지 않아 별도 제외 처리가 필요 없었음. 통합 테스트 잡은 `REDIS_ENABLED: [false, true]` 매트릭스로 같은 756건을 세션캐시·로그인리미터 인메모리 폴백 경로/Redis 실연동 경로 양쪽으로 돌려 두 경로 모두 검증(Redis는 Dependabot 환경 제약상 비밀번호 없이 띄움 — 인증 자체는 검증 대상 아님). RAG 섹션 포함 전체(849건)는 `log_audit_index_sync_queue` 아웃박스가 FIFO 고정 배치(20건/15초)로만 소진돼, rag_server를 오래 띄우지 않은 상태에서 다시 켜면 누적 백로그 drain에 수십 분이 걸려 로컬에서 매번 즉시 재현하기는 어렵다(기능 결함이 아니라 큐 처리량의 구조적 한계) — 비-RAG 756건이 CI와 동일하게 매 커밋 검증되는 범위다
 - ✅ Frontend 전체 구현 — Stage 0~7 완료([17_FRONTEND_BUILD_PLAN.md](docs/17_FRONTEND_BUILD_PLAN.md)), 프로덕션 빌드 검증까지 완료
 - ✅ 테스트 게임서버 구축 완료 — API 7개 등록, 즉시실행/승인대기 흐름 라이브 검증 ([18_TEST_GAME_SERVER.md](docs/18_TEST_GAME_SERVER.md))
 - ✅ MCP 서버 구현 완료 — mcp_server_dev(role 기반 tool 게이팅) + mcp_server_pc(admin CRUD 확장), Claude Code·Claude Desktop 양쪽 연결 검증 ([19](docs/19_MCP_SERVER_DEV.md)·[20_MCP_SERVER_PC.md](docs/20_MCP_SERVER_PC.md))

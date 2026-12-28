@@ -12,6 +12,8 @@ API 실행은 모두 `api_execution` 테이블을 기준으로 관리한다.
 
 모든 API 호출은 반드시 실행 이력이 생성된다.
 
+게임 서버로 나가는 모든 외부 호출에는 `X-GM-Idempotency-Key`(UUID) 헤더가 함께 실린다 — 실행 생성 시점에 한 번 발급되어 재승인 없이 재전송되는 §11 다시 보내기에서도 동일한 값을 그대로 재사용한다. 타임아웃 등으로 결과를 확정할 수 없는 실패는 §12에서 설명하는 `is_result_unknown`으로 표시되며, 이 값이 1인 건만 §11로 같은 요청을 다시 보낼 수 있다.
+
 ---
 
 # 2. Execution Status
@@ -56,11 +58,15 @@ stateDiagram-v2
     APPROVED --> SUCCESS : HTTP 호출 성공
     APPROVED --> FAILED : HTTP 호출 실패
 
+    FAILED --> APPROVED : 다시 보내기(is_result_unknown=1만, §11) - 재승인 없음
+
     SUCCESS --> [*]
     FAILED --> [*]
     REJECTED --> [*]
     CANCELED --> [*]
 ```
+
+FAILED에서 APPROVED로 되돌아가는 전이는 §11의 다시 보내기 전용이며, `is_result_unknown=1`(결과를 확정할 수 없는 실패)인 건만 가능하다. 재승인 절차 없이 바로 HTTP 호출로 이어진다(승인자는 원래 승인자로 유지).
 
 ---
 
@@ -79,8 +85,12 @@ flowchart TD
 
     F --> C
     C --> I{HTTP 결과}
-    I -->|성공| J["SP_UPDATE_API_EXECUTION_RESULT<br/>status = 40 (SUCCESS)"]
-    I -->|실패| K["SP_UPDATE_API_EXECUTION_RESULT<br/>status = 50 (FAILED)"]
+    I -->|성공| J["SP_UPDATE_API_EXECUTION_RESULT<br/>status = 40 (SUCCESS)<br/>is_result_unknown = 0"]
+    I -->|"확실한 실패(4xx/result≠0)"| K["SP_UPDATE_API_EXECUTION_RESULT<br/>status = 50, is_result_unknown = 0"]
+    I -->|"결과 모름(타임아웃/무응답/5xx)"| L["SP_UPDATE_API_EXECUTION_RESULT<br/>status = 50, is_result_unknown = 1"]
+
+    L --> M["SP_RETRY_API_EXECUTION<br/>status = 20 (재승인 없음)"]
+    M --> C
 ```
 
 ---
@@ -255,14 +265,21 @@ GET /api-executions/{api_execution_id}
     },
     "reject_reason": null,
     "error_message": null,
+    "is_result_unknown": 0,
+    "retry_count": 0,
+    "retry_user_name": null,
     "requested_at": "2026-06-22 10:00:00",
     "approved_at": "2026-06-22 10:01:00",
-    "executed_at": "2026-06-22 10:01:01"
+    "executed_at": "2026-06-22 10:01:01",
+    "retried_at": null,
+    "is_retryable": 0
   }
 }
 ```
 
-`request_user_id`는 취소 권한 판단(요청자 본인 여부) 용도로만 raw 값을 유지하고, 그 외 사용자 표시는 `request_user_name`/`approve_user_name`을 사용한다(`approve_user_id`는 응답에 포함하지 않음).
+`request_user_id`는 취소 권한 판단(요청자 본인 여부) 용도로만 raw 값을 유지하고, 그 외 사용자 표시는 `request_user_name`/`approve_user_name`/`retry_user_name`을 사용한다(`approve_user_id`는 응답에 포함하지 않음).
+
+`is_result_unknown`/`retry_count`/`retry_user_name`/`retried_at`/`is_retryable`은 상세 조회(및 실행/승인/다시 보내기 응답)에만 포함된다. `is_retryable`은 서버가 §11의 재전송 가능 조건(권한 제외)을 그대로 계산해 반환한 값으로, 화면은 이 값을 그대로 사용해야 한다 — 조건을 클라이언트에서 다시 계산하지 않는다. `idempotency_key`는 어떤 응답에도 노출되지 않는다.
 
 ---
 
@@ -465,7 +482,84 @@ reject_reason 필수
 
 ---
 
-# 11. Execution Result
+# 11. Retry Execution
+
+## Endpoint
+
+```http id="e36b"
+POST /api-executions/{api_execution_id}/retry
+```
+
+### Permission
+
+- SUPER_ADMIN
+- DEVELOPER
+- APPROVER
+- OPERATOR (본인이 요청한 건만)
+
+세션 `role_code`가 아니라 대상 프로젝트의 실제 활성 `user_role`로 판정한다(§4 Validation과 동일한 재검증 패턴). OPERATOR는 본인 요청 건이 아니면 거부된다.
+
+### Request
+
+요청 본문을 받지 않는다 — 저장된 `request_json`을 한 글자도 바꾸지 않고 그대로 재호출하므로 내용을 바꿀 수 없다.
+
+### State Transition
+
+```text id="e36c"
+50 → 20
+```
+
+재승인을 요구하지 않는다 — 이미 승인됐던 내용을 그대로(같은 `idempotency_key`로) 재전송하는 것이므로, `approve_user_id`는 원래 승인자 값을 그대로 유지한다.
+
+### Validation (재전송 가능 조건)
+
+| 조건 | 설명 |
+| ---- | ---- |
+| `status = 50` | FAILED 상태만 |
+| `is_result_unknown = 1` | 결과를 확정할 수 없는 실패만 (§12) |
+| `idempotency_key IS NOT NULL` | 멱등 키가 있어야 함 |
+| `is_update_execution = 0` | 편집 그리드 저장(§4 `is_update=1`) 건은 제외 — 전체 교체라 늦게 다시 보내면 그 사이 다른 사람이 저장한 내용을 예전 값으로 덮어쓴다 |
+| `COALESCE(approved_at, requested_at)` 기준 7일 이내 | 오래된 건은 재전송하지 않음 |
+| `api.status = 1` | 대상 API가 활성 상태 |
+| api_stage 역할 접근 | §4 Validation과 동일 규칙 (대상 프로젝트 실제 권한 기준) |
+
+위 조건을 전부 만족하는지는 서버가 상세 조회 응답의 `is_retryable`로 미리 계산해 반환한다(권한 조건은 제외, 화면은 이 값을 그대로 사용).
+
+### Failure
+
+| 상황 | result |
+| ---- | ------ |
+| 이력 없음 / 위 표의 재전송 조건 미충족(PENDING·편집 그리드 저장·확실한 실패·키 없음·7일 초과) / 권한 없음(OPERATOR 타인 건 포함) | 31009 (존재 자체를 숨김, §8/§9와 동일 정책) |
+| API 비활성 | 30003 |
+| api_stage 위반 | 20001 |
+
+### Business Rules
+
+재전송 즉시 저장된 `endpoint`/`request_json`/`idempotency_key`로 다시 HTTP 호출한다. 원 요청자(`request_user_id`)를 `X-GM-Operator-Id`로, 원 승인자(있으면)를 `X-GM-Approver-Id`로 그대로 보낸다 — 다시 보낸 사용자(`retry_user_id`)는 이 두 헤더에 등장하지 않고 `retry_count`/`retry_user_name`/`retried_at`으로만 기록된다.
+
+재호출 결과는 §12와 동일하게 처리된다 — 다시 보낸 호출이 실패하면 그 실패의 종류와 무관하게 `is_result_unknown=1`을 유지한다(첫 시도가 실제로 처리됐는지 여전히 알 수 없기 때문). 성공해야만 `is_result_unknown=0`으로 바뀐다.
+
+### Response
+
+```json id="e36d"
+{
+  "result": 0,
+  "data": {
+    "api_execution_id": 1000,
+    "...": "생략"
+  }
+}
+```
+
+### 한계
+
+- 대상 게임 서버가 `X-GM-Idempotency-Key`를 지원하지 않으면 중복 처리를 막지 못한다.
+- HTTP 호출 도중 GM 서버 자체가 꺼져 실행 이력이 `PENDING(10)`/`APPROVED(20)`에 멈춘 경우는 이 기능으로 다시 보낼 수 없다(§16 참고) — `status=50`으로 종결된 건만 대상이다.
+- 첫 실행 이후 `project.api_base_url`을 다른 서버로 바꾸면, 그 새 서버는 같은 `idempotency_key`를 알지 못한다.
+
+---
+
+# 12. Execution Result
 
 ## Success
 
@@ -497,11 +591,21 @@ executed_at
 ```text id="e41"
 error_message
 executed_at
+is_result_unknown
 ```
+
+### is_result_unknown 판정 (메시지 문자열이 아니라 오류 종류로 판단)
+
+| 값 | 의미 | 해당 상황 |
+| -- | ---- | --------- |
+| 0 | 확실한 실패(또는 성공) | 외부 호출 전 서버 내부 오류(멱등 키·`project_id` 누락 등), 4xx 응답, HTTP 200인데 `result != 0` |
+| 1 | 결과 모름 | 타임아웃, 연결 실패 등 응답 자체가 없음, 5xx 응답, 성공 응답을 받았지만 GM이 그 결과 저장에 실패함 |
+
+§11 다시 보내기로 호출된 경우는 이번 시도의 실패 종류와 무관하게 항상 1을 유지한다 — 첫 시도가 실제로 처리됐는지 여전히 알 수 없기 때문이다. 성공하면(재전송 여부와 무관하게) 0으로 바뀐다. `is_result_unknown=1`인 건만 §11로 다시 보낼 수 있다.
 
 ---
 
-# 12. Visibility Rules
+# 13. Visibility Rules
 
 ## SUPER_ADMIN
 
@@ -529,7 +633,7 @@ executed_at
 
 ---
 
-# 13. request_json Rule
+# 14. request_json Rule
 
 request_json 은 반드시 저장한다.
 
@@ -554,7 +658,7 @@ request_json 은 반드시 저장한다.
 
 ---
 
-# 14. response_data Rule
+# 15. response_data Rule
 
 response_data 는 실제 API 응답 원문 저장
 
@@ -569,7 +673,7 @@ response_data 는 실제 API 응답 원문 저장
 
 ---
 
-# 15. Important Business Rules
+# 16. Important Business Rules
 
 ### 실행 가능 조건
 
@@ -620,3 +724,11 @@ reject_reason 필수
 reject_reason 필수
 
 요청자 본인만 가능
+
+---
+
+### 다시 보내기(§11)의 한계
+
+- `X-GM-Idempotency-Key`를 지원하지 않는 게임 서버는 중복 처리를 막지 못한다.
+- HTTP 호출 도중 GM 서버가 꺼져 `PENDING(10)`/`APPROVED(20)`에 멈춘 실행은 다시 보내기로 처리할 수 없다 — `status=50`으로 종결된 건만 대상이다.
+- 첫 실행 이후 `project.api_base_url`을 다른 서버로 바꾸면 그 서버는 같은 `idempotency_key`를 모른다.

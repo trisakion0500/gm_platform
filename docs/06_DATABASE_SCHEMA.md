@@ -284,6 +284,7 @@ API 승인 및 실행 이력
 - 승인 프로세스 지원
 - 실행 결과 저장
 - api_name/endpoint/is_required_approval/is_update_execution은 실행 시점 값을 스냅샷으로 저장(이후 api 테이블 값이 바뀌어도 과거 이력 판정에 영향 없음) — endpoint는 is_update_execution 값에 따라 api.endpoint 또는 api.update_endpoint 중 실제 호출된 값이 저장됨
+- idempotency_key(UUID, UNIQUE)는 외부 게임서버 호출마다 X-GM-Idempotency-Key로 실려 중복 처리를 막는다. is_result_unknown(1이면 타임아웃·무응답·5xx 등으로 결과를 확정 못 함)인 FAILED 건만 SP_RETRY_API_EXECUTION으로 같은 키를 재사용해 다시 보낼 수 있다(상세는 docs/11_API_SPEC_Part3.md §11). retry_count/retry_user_id/retried_at은 다시 보내기 이력을 기록하며, idempotency_key는 어떤 API 응답에도 노출하지 않는다.
 
 ### 상태
 
@@ -374,6 +375,16 @@ APPROVER
 ```
 
 취소(60)는 요청자 본인이 10(PENDING) 상태에서만 할 수 있다 — 승인 이후(20)에는 취소할 수 없다.
+
+---
+
+#### 다시 보내기(결과를 모르는 FAILED 건)
+
+```text
+50 → 20 (SP_RETRY_API_EXECUTION, is_result_unknown=1만 가능, 재승인 없음)
+```
+
+조건: idempotency_key 존재, is_update_execution=0(편집 그리드 저장 제외), COALESCE(approved_at, requested_at) 기준 7일 이내, 대상 API 활성. 재승인 없이 바로 20(APPROVED)으로 이동해 다시 호출되며, 이 호출이 다시 실패하면 종류와 무관하게 is_result_unknown=1을 유지한다.
 
 ---
 

@@ -15,7 +15,8 @@ import logger from '../utils/logger';
  * @param companyId 요청자 company_id
  * @param isUpdate true면 api.update_endpoint로 실행(편집 그리드 저장), false면 api.endpoint로 일반 실행
  * @returns 생성된 실행 이력 + api_base_url + api_key(암호문, 미발급 시 null) + project_id(암호문 복호화 AAD용 —
- *          SP_CREATE_API_EXECUTION이 아직 재배포 전이라 이 컬럼을 반환하지 않으면 undefined) + is_immediate (1=즉시실행, 0=승인대기)
+ *          SP_CREATE_API_EXECUTION이 아직 재배포 전이라 이 컬럼을 반환하지 않으면 undefined) + idempotency_key
+ *          (X-GM-Idempotency-Key 헤더용, 클라이언트 응답에는 노출하지 않음) + is_immediate (1=즉시실행, 0=승인대기)
  */
 export async function createApiExecution(
   apiId: number,
@@ -24,7 +25,10 @@ export async function createApiExecution(
   roleCode: number,
   companyId: number,
   isUpdate: boolean,
-): Promise<APIExecutionRow & { api_base_url: string; api_key: string | null; project_id: number | undefined; is_immediate: number }> {
+): Promise<APIExecutionRow & {
+  api_base_url: string; api_key: string | null; project_id: number | undefined;
+  idempotency_key: string | null | undefined; is_immediate: number;
+}> {
   const [status, [data]] = await callSP('SP_CREATE_API_EXECUTION', [
     apiId, requestUserId, requestJson, roleCode, companyId, isUpdate ? 1 : 0,
   ]);
@@ -33,7 +37,10 @@ export async function createApiExecution(
     case 30003: throw toDBError(ERROR_MAP.INVALID_VALUE);
     case 20001: throw toDBError(ERROR_MAP.FORBIDDEN);
   }
-  return data[0] as unknown as APIExecutionRow & { api_base_url: string; api_key: string | null; project_id: number | undefined; is_immediate: number };
+  return data[0] as unknown as APIExecutionRow & {
+    api_base_url: string; api_key: string | null; project_id: number | undefined;
+    idempotency_key: string | null | undefined; is_immediate: number;
+  };
 }
 
 /**
@@ -46,6 +53,7 @@ export async function createApiExecution(
  * @param newStatus 결과 상태 (40=SUCCESS, 50=FAILED)
  * @param responseData 응답 데이터 JSON 문자열 (실패 시 null)
  * @param errorMessage 에러 메시지 (성공 시 null)
+ * @param isResultUnknown FAILED가 결과를 확정할 수 없는 실패인지 (0:확실한 실패/성공, 1:결과 모름)
  * @returns void
  */
 export async function updateApiExecutionResult(
@@ -53,9 +61,10 @@ export async function updateApiExecutionResult(
   newStatus: number,
   responseData: string | null,
   errorMessage: string | null,
+  isResultUnknown: number,
 ): Promise<void> {
   const [status] = await callSP('SP_UPDATE_API_EXECUTION_RESULT', [
-    apiExecutionId, newStatus, responseData, errorMessage,
+    apiExecutionId, newStatus, responseData, errorMessage, isResultUnknown,
   ]);
   if (status[0].RESULT === 31009)
     logger.warn(`SP_UPDATE_API_EXECUTION_RESULT(${apiExecutionId}) skipped — execution already finalized (canceled/rejected)`);
@@ -162,13 +171,15 @@ export async function getApiExecution(
  * @param approveUserId 승인자 user_id
  * @param callerRoleCode 승인자 역할 코드 (대상 프로젝트 재검증용)
  * @returns 승인된 실행 이력 + api_base_url + api_key(암호문, 미발급 시 null) + project_id(SP_APPROVE_API_EXECUTION
- *          재배포 전이면 undefined), 없으면 null
+ *          재배포 전이면 undefined) + idempotency_key(컬럼 추가 전 건은 이 호출에서 채워짐), 없으면 null
  */
 export async function approveApiExecution(
   apiExecutionId: number,
   approveUserId: number,
   callerRoleCode: number,
-): Promise<APIExecutionRow & { api_base_url: string; api_key: string | null; project_id: number | undefined } | null> {
+): Promise<APIExecutionRow & {
+  api_base_url: string; api_key: string | null; project_id: number | undefined; idempotency_key: string | null | undefined;
+} | null> {
   const [status, [data]] = await callSP('SP_APPROVE_API_EXECUTION', [
     apiExecutionId, approveUserId, callerRoleCode,
   ]);
@@ -176,7 +187,43 @@ export async function approveApiExecution(
     case 31009: return null;
     case 30003: throw toDBError(ERROR_MAP.INVALID_VALUE);
   }
-  return data[0] as unknown as APIExecutionRow & { api_base_url: string; api_key: string | null; project_id: number | undefined };
+  return data[0] as unknown as APIExecutionRow & {
+    api_base_url: string; api_key: string | null; project_id: number | undefined; idempotency_key: string | null | undefined;
+  };
+}
+
+/**
+ * 결과를 모르는 실패(FAILED+is_result_unknown=1)를 같은 idempotency_key로 다시 보낼 수 있도록
+ * status를 50→20(APPROVED)로 되돌리고 재호출 정보를 반환한다. 재승인은 요구하지 않는다(approve_user_id 유지).
+ * 미존재·재시도 불가 상태(PENDING/편집 그리드 저장/키 없음/7일 초과)·권한 없음(OPERATOR 타인 건 포함) 시 null(31009),
+ * API 비활성 시 DBError(30003), api_stage 위반 시 DBError(20001)를 던진다.
+ * @author trisakion
+ * @param apiExecutionId 다시 보낼 실행 이력 ID
+ * @param retryUserId 다시 보내는 사용자 user_id
+ * @param callerRoleCode 호출자 역할 코드 (대상 프로젝트 재검증용)
+ * @returns 재전송 대상 이력(원래 approve_user_id 포함 — callExternalApi의 승인자 헤더에 재사용) +
+ *          api_base_url + api_key(암호문, 미발급 시 null) + project_id + idempotency_key, 없으면 null
+ */
+export async function retryApiExecution(
+  apiExecutionId: number,
+  retryUserId: number,
+  callerRoleCode: number,
+): Promise<APIExecutionRow & {
+  approve_user_id: number | null;
+  api_base_url: string; api_key: string | null; project_id: number | undefined; idempotency_key: string | null | undefined;
+} | null> {
+  const [status, [data]] = await callSP('SP_RETRY_API_EXECUTION', [
+    apiExecutionId, retryUserId, callerRoleCode,
+  ]);
+  switch (status[0].RESULT) {
+    case 31009: return null;
+    case 30003: throw toDBError(ERROR_MAP.INVALID_VALUE);
+    case 20001: throw toDBError(ERROR_MAP.FORBIDDEN);
+  }
+  return data[0] as unknown as APIExecutionRow & {
+    approve_user_id: number | null;
+    api_base_url: string; api_key: string | null; project_id: number | undefined; idempotency_key: string | null | undefined;
+  };
 }
 
 /**

@@ -15,6 +15,13 @@ import { decrypt } from '../utils/crypto';
  * PENDING(10) 또는 APPROVED(20) 상태에 영구적으로 갇히기 때문이다.
  * 게임서버가 "누가 실행했는지"를 남길 수 있도록 X-GM-* 헤더를 함께 보낸다. 값은 인증된 세션과 실행 이력에서만
  * 가져온다 — 요청자가 채우는 request_json은 본문으로만 나가므로 이 헤더를 바꿀 수 없다.
+ * X-GM-Idempotency-Key(모든 호출에 공통으로 실어보냄)를 지원하는 게임서버는 같은 키의 재호출을 한 번만
+ * 처리하므로, 타임아웃 뒤 재시도해도 지급이 중복되지 않는다 — 다만 그 서버가 이 헤더를 지원하지 않으면
+ * 이 보장은 성립하지 않는다(한계, docs/11_API_SPEC_Part3.md 참고).
+ * FAILED 처리 시 is_result_unknown(0:확실한 실패/성공, 1:결과 모름 - 응답 없음/5xx/성공 후 저장 실패)을
+ * 메시지 문자열이 아니라 오류 종류(응답 수신 여부, status code)로 판단해 함께 기록한다. isRetry=true(다시
+ * 보내기로 호출된 경우)는 첫 시도가 실제로 처리됐는지 여전히 알 수 없으므로, 이번 시도의 실패 종류와
+ * 무관하게 항상 1(결과 모름)로 남긴다 — 성공한 경우에만 0으로 바뀐다.
  * @param executionId 실행 이력 ID
  * @param url 호출 URL (api_base_url + endpoint)
  * @param body 요청 본문 (parsed object)
@@ -24,6 +31,9 @@ import { decrypt } from '../utils/crypto';
  *        DB 드라이버는 SELECT에 없는 컬럼을 null이 아니라 아예 undefined로 내려준다) 즉시 FAILED 처리한다
  * @param requestUserId 실행을 요청한 사용자 user_id (승인 후 실행이어도 승인자가 아니라 원 요청자)
  * @param approveUserId 승인자 user_id (승인 없이 즉시 실행이면 null — 이 경우 승인자 헤더를 보내지 않음)
+ * @param idempotencyKey X-GM-Idempotency-Key로 보낼 멱등 키. null/undefined면(구버전 SP 미반환 등) 외부 호출 없이
+ *        FAILED 처리한다 — request_json으로는 바꿀 수 없다
+ * @param isRetry true면 "다시 보내기"에 의한 재호출 — 실패 시 종류와 무관하게 is_result_unknown=1 유지
  */
 export async function callExternalApi(
   executionId: number,
@@ -33,6 +43,8 @@ export async function callExternalApi(
   projectId: number | null | undefined,
   requestUserId: number,
   approveUserId: number | null,
+  idempotencyKey: string | null | undefined,
+  isRetry: boolean = false,
 ): Promise<void> {
   // == null은 null/undefined 둘 다 잡는다 — 구버전 SP가 project_id 컬럼 자체를 반환하지 않으면
   // row 객체에 그 프로퍼티가 없어 undefined가 되지, SP_APPROVE_API_EXECUTION 미존재 분기처럼
@@ -43,13 +55,19 @@ export async function callExternalApi(
       `callExternalApi(execution ${executionId}): api_key is set but project_id is missing — ` +
       `SP_CREATE_API_EXECUTION/SP_APPROVE_API_EXECUTION must be redeployed with the AES-256-GCM migration (project_id in final SELECT)`,
     );
-    await db.updateApiExecutionResult(executionId, 50, null, '서버 내부 오류로 실행하지 못했습니다.');
+    await db.updateApiExecutionResult(executionId, 50, null, '서버 내부 오류로 실행하지 못했습니다.', isRetry ? 1 : 0);
+    return;
+  }
+  if (idempotencyKey == null) {
+    logger.error(`callExternalApi(execution ${executionId}): idempotency_key is missing — SP_CREATE_API_EXECUTION/SP_APPROVE_API_EXECUTION must be redeployed`);
+    await db.updateApiExecutionResult(executionId, 50, null, '서버 내부 오류로 실행하지 못했습니다.', isRetry ? 1 : 0);
     return;
   }
   try {
     const headers: Record<string, string> = {
       'X-GM-Operator-Id': String(requestUserId),
       'X-GM-Execution-Id': String(executionId),
+      'X-GM-Idempotency-Key': idempotencyKey,
       ...(approveUserId !== null && { 'X-GM-Approver-Id': String(approveUserId) }),
       ...(encryptedApiKey && { 'X-API-Key': decrypt(encryptedApiKey, `project.api_key:${projectId}`) }),
     };
@@ -57,19 +75,31 @@ export async function callExternalApi(
     const resultCode = response.data?.result;
     if (resultCode !== undefined && resultCode !== 0) {
       const msg = typeof response.data?.message === 'string' ? response.data.message : `외부 API 오류 (result=${resultCode})`;
-      await db.updateApiExecutionResult(executionId, 50, null, msg);
+      await db.updateApiExecutionResult(executionId, 50, null, msg, isRetry ? 1 : 0);
       return;
     }
-    await db.updateApiExecutionResult(executionId, 40, JSON.stringify(response.data), null);
+    try {
+      await db.updateApiExecutionResult(executionId, 40, JSON.stringify(response.data), null, 0);
+    } catch (persistErr: any) {
+      // 외부 호출 자체는 성공(게임서버가 이미 처리)했지만 그 결과를 우리 DB에 반영하는 데 실패한 경우 —
+      // 실제로는 성공했음에도 FAILED로 기록할 수밖에 없으므로 반드시 결과 모름(1)으로 남긴다.
+      logger.error(`External API succeeded but persisting the result failed (execution ${executionId}): ${persistErr.stack ?? persistErr.message}`);
+      await db.updateApiExecutionResult(executionId, 50, null, '외부 호출은 성공했으나 결과 저장에 실패했습니다.', 1);
+    }
   } catch (err: any) {
     // err 객체 자체·JSON.stringify(err)는 절대 로깅하지 않는다 — axios 에러는 config.headers(인증 헤더 평문)를 담고 있다. err.stack만 사용.
     const isTimeout = axios.isAxiosError(err) && (err.code === 'ECONNABORTED' || err.code === 'ERR_CANCELED');
     // 4xx/5xx 등 HTTP 에러 상태코드로 떨어진 경우, 외부 API가 응답 규약({ result, message, data })대로 body에 실어보낸 message를
     // 우선 사용한다 — 없으면(네트워크 오류 등 응답 자체가 없는 경우) axios의 범용 메시지로 폴백.
-    const responseMessage = axios.isAxiosError(err) && typeof err.response?.data?.message === 'string' ? err.response.data.message : null;
+    const response = axios.isAxiosError(err) ? err.response : undefined;
+    const responseMessage = typeof response?.data?.message === 'string' ? response.data.message : null;
     const msg = isTimeout ? 'Timeout Response' : responseMessage ?? String(err.message ?? 'Unknown error');
     logger.error(`External API call failed (execution ${executionId}): ${msg}`, err.stack);
-    await db.updateApiExecutionResult(executionId, 50, null, msg);
+    // 응답을 아예 못 받았거나(타임아웃·연결 실패) 5xx면 결과 모름(1) — 게임서버가 실제로 처리했을 수 있다.
+    // 4xx처럼 응답을 받았고 그 상태코드가 확실한 거부를 뜻하면 0. 다시 보내기(isRetry) 중에는 첫 시도의
+    // 결과를 여전히 알 수 없으므로 이번 실패 종류와 무관하게 항상 1을 유지한다.
+    const isDefiniteFailure = !isRetry && response !== undefined && response.status < 500;
+    await db.updateApiExecutionResult(executionId, 50, null, msg, isDefiniteFailure ? 0 : 1);
   }
 }
 
@@ -95,10 +125,10 @@ export async function executeApi(
   isUpdate: boolean,
 ): Promise<APIExecutionRow> {
   const row = await db.createApiExecution(apiId, requestUserId, JSON.stringify(requestJson), roleCode, companyId, isUpdate);
-  const { api_base_url, api_key, project_id, is_immediate, ...execution } = row;
+  const { api_base_url, api_key, project_id, idempotency_key, is_immediate, ...execution } = row;
 
   if (is_immediate === 1) {
-    await callExternalApi(row.api_execution_id, api_base_url + row.endpoint, requestJson, api_key, project_id, requestUserId, null);
+    await callExternalApi(row.api_execution_id, api_base_url + row.endpoint, requestJson, api_key, project_id, requestUserId, null, idempotency_key);
     return (await db.getApiExecution(row.api_execution_id, roleCode, requestUserId))!;
   }
 
@@ -193,7 +223,7 @@ export async function approveApiExecution(
   if (!row)
     throw toAppError(ERROR_MAP.API_EXECUTION_NOT_FOUND);
 
-  const { api_base_url, api_key, project_id, ...execution } = row;
+  const { api_base_url, api_key, project_id, idempotency_key, ...execution } = row;
   await callExternalApi(
     executionId,
     api_base_url + execution.endpoint,
@@ -202,9 +232,45 @@ export async function approveApiExecution(
     project_id,
     execution.request_user_id,
     approveUserId,
+    idempotency_key,
   );
 
   return (await db.getApiExecution(executionId, callerRoleCode, approveUserId))!;
+}
+
+/**
+ * 결과를 모르는 실패(FAILED+is_result_unknown=1)를 같은 idempotency_key로 다시 보낸다(50→20, 재승인 없음).
+ * 요청 본문은 받지 않는다 — 저장된 request_json을 한 글자도 바꾸지 않고 그대로 재호출한다.
+ * 미존재 시 AppError(31009)를 던진다.
+ * @author trisakion
+ * @param executionId 다시 보낼 실행 이력 ID
+ * @param retryUserId 다시 보내는 사용자 user_id
+ * @param callerRoleCode 호출자 역할 코드
+ * @returns HTTP 재호출 후 최종 실행 이력
+ */
+export async function retryApiExecution(
+  executionId: number,
+  retryUserId: number,
+  callerRoleCode: number,
+): Promise<APIExecutionRow> {
+  const row = await db.retryApiExecution(executionId, retryUserId, callerRoleCode);
+  if (!row)
+    throw toAppError(ERROR_MAP.API_EXECUTION_NOT_FOUND);
+
+  const { api_base_url, api_key, project_id, idempotency_key, ...execution } = row;
+  await callExternalApi(
+    executionId,
+    api_base_url + execution.endpoint,
+    JSON.parse(execution.request_json!),
+    api_key,
+    project_id,
+    execution.request_user_id,
+    execution.approve_user_id,
+    idempotency_key,
+    true,
+  );
+
+  return (await db.getApiExecution(executionId, callerRoleCode, retryUserId))!;
 }
 
 /**

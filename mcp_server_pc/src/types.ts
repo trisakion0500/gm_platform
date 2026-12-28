@@ -82,6 +82,8 @@ export interface ApiExecution {
   response_data?: Record<string, unknown> | Record<string, unknown>[] | null;
   reject_reason: string | null;
   error_message: string | null;
+  /** FAILED(50)가 결과를 확정할 수 없는 실패인지 (1이면 타임아웃·무응답·5xx 등으로 결과 모름 - 재실행 대신 GM 화면의 "다시 보내기" 사용) */
+  is_result_unknown?: number;
   requested_at: string;
   approved_at: string | null;
   executed_at: string | null;
