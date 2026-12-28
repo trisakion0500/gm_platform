@@ -34,6 +34,7 @@ import { decrypt } from '../utils/crypto';
  * @param idempotencyKey X-GM-Idempotency-Key로 보낼 멱등 키. null/undefined면(구버전 SP 미반환 등) 외부 호출 없이
  *        FAILED 처리한다 — request_json으로는 바꿀 수 없다
  * @param isRetry true면 "다시 보내기"에 의한 재호출 — 실패 시 종류와 무관하게 is_result_unknown=1 유지
+ *        (api_key 복호화 실패도 외부 호출 전 실패라 0, 다시 보내기 중이면 1)
  */
 export async function callExternalApi(
   executionId: number,
@@ -63,13 +64,27 @@ export async function callExternalApi(
     await db.updateApiExecutionResult(executionId, 50, null, '서버 내부 오류로 실행하지 못했습니다.', isRetry ? 1 : 0);
     return;
   }
+  let apiKey: string | undefined;
+  if (encryptedApiKey) {
+    const aad = `project.api_key:${projectId}`;
+    try {
+      apiKey = decrypt(encryptedApiKey, aad);
+    } catch (err: any) {
+      // 복호화 실패는 외부 호출 전에 끝난 확실한 실패다(게임서버에 요청 자체가 가지 않았음) — err.stack만
+      // 로깅하고 암호문/평문은 남기지 않는다.
+      logger.error(`callExternalApi(execution ${executionId}): failed to decrypt api_key`, err.stack);
+      await db.updateApiExecutionResult(executionId, 50, null, '서버 내부 오류로 실행하지 못했습니다.', isRetry ? 1 : 0);
+      return;
+    }
+  }
+
   try {
     const headers: Record<string, string> = {
       'X-GM-Operator-Id': String(requestUserId),
       'X-GM-Execution-Id': String(executionId),
       'X-GM-Idempotency-Key': idempotencyKey,
       ...(approveUserId !== null && { 'X-GM-Approver-Id': String(approveUserId) }),
-      ...(encryptedApiKey && { 'X-API-Key': decrypt(encryptedApiKey, `project.api_key:${projectId}`) }),
+      ...(apiKey && { 'X-API-Key': apiKey }),
     };
     const response = await axios.post(url, body, { timeout: env.apiExecutionTimeoutMs, headers });
     const resultCode = response.data?.result;
