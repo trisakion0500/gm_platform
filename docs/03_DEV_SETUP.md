@@ -220,6 +220,43 @@ npm run fix-seed-phone
 
 **한계**: `project.api_key`는 AAD에 `project_id`를 묶어 다른 프로젝트의 암호문을 옮겨 붙이면 복호화가 실패하지만, `user.phone_number`의 AAD는 고정 문자열(`"user.phone_number"`)이라 `user_id`를 포함하지 않는다(회원가입 시점엔 아직 `user_id`가 없어서다) — 따라서 DB에 직접 쓰기 권한이 있는 공격자가 서로 다른 사용자의 `phone_number` 암호문을 맞바꿔도 복호화 자체는 성공한다(값이 뒤바뀐 채로). AAD는 "다른 용도의 암호문을 옮겨 붙이는 실수/공격"만 막을 뿐, DB 쓰기 권한을 가진 내부자 위협에 대한 방어는 아니다.
 
+### 4.2.3 기존 DB에 api_execution 멱등 키/다시 보내기 컬럼 추가
+
+`api_execution`에 `idempotency_key`/`is_result_unknown`/`retry_count`/`retry_user_id`/`retried_at` 컬럼이 추가되고, `SP_RETRY_API_EXECUTION`이 신설됐다(상세는 `docs/11_API_SPEC_Part3.md` §11). 이미 운영 중인 DB는 서버를 새 버전으로 올리기 전에 아래 순서로 반영한다 — 순서를 건너뛰면 `idempotency_key` 컬럼이 없어 실행 자체가 실패한다.
+
+1. **DB 백업** — 되돌릴 수 있는 지점을 먼저 만든다.
+2. **서버 중지** — 마이그레이션 도중 다른 프로세스가 같은 행을 변경하지 않도록 한다.
+3. **ALTER TABLE 적용**
+
+   ```sql
+   ALTER TABLE `api_execution`
+     ADD COLUMN `idempotency_key` CHAR(36) DEFAULT NULL
+       COMMENT '외부 서버 중복 처리 방지용 멱등 키(UUID) - SP_CREATE_API_EXECUTION에서 생성, 컬럼 추가 전 생성된 승인대기 건은 SP_APPROVE_API_EXECUTION이 승인 시점에 채움. 클라이언트 응답에는 노출하지 않음'
+       AFTER `is_update_execution`,
+     ADD COLUMN `is_result_unknown` TINYINT UNSIGNED NOT NULL DEFAULT 0
+       COMMENT 'FAILED(50)가 결과를 확정할 수 없는 실패인지 여부 (0:확실한 실패 또는 성공, 1:타임아웃·무응답·5xx 등으로 결과 모름) - 1일 때만 다시 보내기 후보'
+       AFTER `error_message`,
+     ADD COLUMN `retry_count` INT UNSIGNED NOT NULL DEFAULT 0
+       COMMENT '다시 보내기(재전송) 횟수'
+       AFTER `is_result_unknown`,
+     ADD COLUMN `retry_user_id` BIGINT UNSIGNED DEFAULT NULL
+       COMMENT '마지막으로 다시 보낸 사용자 ID'
+       AFTER `retry_count`,
+     ADD COLUMN `retried_at` DATETIME DEFAULT NULL
+       COMMENT '마지막 다시 보내기 일시'
+       AFTER `executed_at`,
+     ADD UNIQUE KEY `uq_idempotency_key` (`idempotency_key`),
+     ADD KEY `ix_retry_user_id` (`retry_user_id`),
+     ADD CONSTRAINT `fk_api_execution_retry_user` FOREIGN KEY (`retry_user_id`) REFERENCES `user` (`user_id`);
+   ```
+
+4. **바뀐 SP 적용** — `database/procedures/SP_CREATE_API_EXECUTION.sql`, `SP_APPROVE_API_EXECUTION.sql`, `SP_GET_API_EXECUTION.sql`, `SP_UPDATE_API_EXECUTION_RESULT.sql`과 신설된 `SP_RETRY_API_EXECUTION.sql`(또는 `all_procedures.sql` 전체)을 적용한다.
+5. **새 버전 서버 시작.**
+
+**이미 있던 행**: 컬럼 추가 시점에 존재하던 행은 `idempotency_key`가 `NULL`로 채워진다 — `SP_APPROVE_API_EXECUTION`이 승인 시점에 한해 비어 있으면 채워주므로, 이미 `APPROVED` 이후로 넘어간(`SUCCESS`/`FAILED`로 끝난) 과거 행은 끝까지 `NULL`로 남고 다시 보내기 대상이 될 수 없다(§11 조건에 `idempotency_key IS NOT NULL`이 포함됨). `all_tables.sql`을 다시 실행해 테이블을 새로 만들지 않는다 — `DROP TABLE`이 포함돼 있어 기존 데이터가 전부 삭제된다.
+
+**되돌리는 방법**: 문제가 발견되면 서버를 다시 중지하고 1번에서 만든 백업으로 DB를 복원한 뒤 이전 버전의 서버(코드+SP)를 재기동한다.
+
 ## 4.3 실행
 
 ```bash

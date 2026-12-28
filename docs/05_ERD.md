@@ -130,6 +130,7 @@ erDiagram
         VARCHAR500   endpoint            "스냅샷"
         TINYINT      is_required_approval "스냅샷"
         TINYINT      is_update_execution "스냅샷(저장 실행 여부)"
+        CHAR36       idempotency_key     "UNIQUE, NULL허용, 응답 미노출"
         BIGINT       request_user_id     FK
         BIGINT       approve_user_id     FK "NULL허용"
         TINYINT      status
@@ -137,9 +138,13 @@ erDiagram
         LONGTEXT     response_data
         VARCHAR1000  reject_reason
         VARCHAR2000  error_message
+        TINYINT      is_result_unknown   "0:확실한 실패/성공, 1:결과모름"
+        INT          retry_count
+        BIGINT       retry_user_id       FK "NULL허용"
         DATETIME     requested_at
         DATETIME     approved_at
         DATETIME     executed_at
+        DATETIME     retried_at
         DATETIME     updated_at
     }
 
@@ -202,6 +207,7 @@ erDiagram
     code_group      ||--|{  code_item       : "항목"
     user            ||--o{  api_execution   : "요청(request_user_id)"
     user            ||--o{  api_execution   : "승인(approve_user_id)"
+    user            ||--o{  api_execution   : "다시보내기(retry_user_id)"
 
     %% ── 생성자/수정자 관계 ───────────────────────────
     user            ||--o{  api             : "생성/수정"

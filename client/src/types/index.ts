@@ -214,10 +214,20 @@ export interface ApiExecutionRow {
   response_data?: unknown;
   reject_reason: string | null;
   error_message: string | null;
+  /** FAILED(50)가 결과를 확정할 수 없는 실패인지 (0:확실한 실패/성공, 1:결과 모름) - 상세 조회 시만 포함 */
+  is_result_unknown?: number;
+  /** 다시 보내기 횟수 - 상세 조회 시만 포함 */
+  retry_count?: number;
+  /** 마지막으로 다시 보낸 사용자 이름 - 상세 조회 시만 포함 */
+  retry_user_name?: string | null;
   requested_at: string;
   approved_at: string | null;
   executed_at: string | null;
+  /** 마지막 다시 보내기 일시 - 상세 조회 시만 포함 */
+  retried_at?: string | null;
   updated_at: string;
+  /** 서버가 계산한 다시 보내기 가능 여부 - 상세 조회 시만 포함, 화면은 이 값을 그대로 사용 */
+  is_retryable?: number;
 }
 
 export interface LogAuditRow {

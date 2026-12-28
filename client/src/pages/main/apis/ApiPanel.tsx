@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Checkbox, DatePicker, Descriptions, Form, Input, InputNumber, Radio, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, DatePicker, Descriptions, Form, Input, InputNumber, Popconfirm, Radio, Select, Space, Table, Tag, Typography } from 'antd';
 import { CloseOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import * as XLSX from 'xlsx';
 import * as apiApi from '../../../api/api.api';
+import * as apiExecutionApi from '../../../api/apiExecution.api';
 import { useApiWorkspaceStore } from '../../../stores/apiWorkspaceStore';
 import { useAuthStore } from '../../../stores/authStore';
 import { getErrorMessage } from '../../../utils/error';
@@ -211,7 +212,7 @@ function EditableGridResponseView({ apiId, apiName, responses, data, codeGroupMa
   const [rows, setRows] = useState<EditableGridRow[]>(() => toEditableGridRows(unwrapDataArray(data), responses));
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const [saveResult, setSaveResult] = useState<{ status: number; api_execution_id: number; error_message: string | null } | null>(null);
+  const [saveResult, setSaveResult] = useState<{ status: number; api_execution_id: number; error_message: string | null; is_result_unknown?: number } | null>(null);
 
   useEffect(() => {
     setRows(toEditableGridRows(unwrapDataArray(data), responses));
@@ -262,7 +263,7 @@ function EditableGridResponseView({ apiId, apiName, responses, data, codeGroupMa
     setSaving(true);
     try {
       const result = await apiApi.executeApi(apiId, { data: finalRows }, true);
-      setSaveResult({ status: result.status, api_execution_id: result.api_execution_id, error_message: result.error_message });
+      setSaveResult({ status: result.status, api_execution_id: result.api_execution_id, error_message: result.error_message, is_result_unknown: result.is_result_unknown });
     } catch (err) {
       setSaveError(getErrorMessage(err, '저장에 실패했습니다.'));
     } finally {
@@ -322,7 +323,18 @@ function EditableGridResponseView({ apiId, apiName, responses, data, codeGroupMa
       {saveResult?.status === 10 && (
         <Alert type="info" showIcon style={{ marginBottom: 8 }} message="승인요청을 하였습니다." description={`실행이력 #${saveResult.api_execution_id}`} />
       )}
-      {saveResult?.status === 50 && <Alert type="error" showIcon style={{ marginBottom: 8 }} message="저장 실패" description={saveResult.error_message} />}
+      {saveResult?.status === 50 && saveResult.is_result_unknown !== 1 && (
+        <Alert type="error" showIcon style={{ marginBottom: 8 }} message="저장 실패" description={saveResult.error_message} />
+      )}
+      {saveResult?.status === 50 && saveResult.is_result_unknown === 1 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 8 }}
+          message="결과를 확인하지 못했습니다. 이미 처리됐을 수 있으니 새로 실행하지 마세요."
+          description="다시 조회해 저장됐는지 확인하세요."
+        />
+      )}
       {saveResult?.status === 40 && <Alert type="success" showIcon style={{ marginBottom: 8 }} message="저장되었습니다." />}
       <Table<EditableGridRow>
         size="small"
@@ -351,6 +363,7 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
   const executionResult = useApiWorkspaceStore((state) => state.executionResults[apiId] ?? null);
   const setExecutionResult = useApiWorkspaceStore((state) => state.setExecutionResult);
   const [executing, setExecuting] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [nlText, setNlText] = useState('');
   const [generating, setGenerating] = useState(false);
@@ -383,6 +396,20 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
       setGenError(getErrorMessage(err, '생성에 실패했습니다.'));
     } finally {
       setGenerating(false);
+    }
+  }
+
+  async function handleRetry(): Promise<void> {
+    if (!executionResult)
+      return;
+    setErrorMessage(null);
+    setRetrying(true);
+    try {
+      setExecutionResult(apiId, await apiExecutionApi.retryApiExecution(executionResult.api_execution_id));
+    } catch (err) {
+      setErrorMessage(getErrorMessage(err, '다시 보내기에 실패했습니다.'));
+    } finally {
+      setRetrying(false);
     }
   }
 
@@ -512,7 +539,29 @@ function ApiPanel({ apiId, detail, codeGroupMap }: ApiPanelProps) {
             description={`실행이력 #${executionResult.api_execution_id}`}
           />
         )}
-        {executionResult?.status === 50 && <Alert type="error" showIcon message="실행 실패" description={executionResult.error_message} />}
+        {executionResult?.status === 50 && executionResult.is_result_unknown !== 1 && (
+          <Alert type="error" showIcon message="실행 실패" description={executionResult.error_message} />
+        )}
+        {executionResult?.status === 50 && executionResult.is_result_unknown === 1 && (
+          <Alert
+            type="warning"
+            showIcon
+            message="결과를 확인하지 못했습니다. 이미 처리됐을 수 있으니 새로 실행하지 마세요."
+            description={
+              <Space direction="vertical" size="small">
+                <span>{executionResult.error_message}</span>
+                {executionResult.is_retryable === 1 && (
+                  <Popconfirm
+                    title="같은 멱등 키로 다시 보냅니다. 대상 서버가 X-GM-Idempotency-Key를 지원하지 않으면 중복 처리될 수 있습니다."
+                    onConfirm={handleRetry}
+                  >
+                    <Button size="small" type="primary" loading={retrying}>같은 요청 다시 보내기</Button>
+                  </Popconfirm>
+                )}
+              </Space>
+            }
+          />
+        )}
         {executionResult?.status === 40 &&
           (detail.api.response_view_type === 3 ? (
             detail.api.update_endpoint ? (

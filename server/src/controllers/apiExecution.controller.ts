@@ -14,6 +14,7 @@ function formatApiExecution(e: APIExecutionRow) {
     requested_at: formatDatetime(e.requested_at),
     approved_at: e.approved_at ? formatDatetime(e.approved_at) : null,
     executed_at: e.executed_at ? formatDatetime(e.executed_at) : null,
+    ...(e.retried_at !== undefined && { retried_at: e.retried_at ? formatDatetime(e.retried_at) : null }),
     updated_at: formatDatetime(e.updated_at),
   };
 }
@@ -204,6 +205,29 @@ export async function rejectApiExecution(req: Request, res: Response, next: Next
       return;
     }
     const execution = await service.rejectApiExecution(executionId, req.user!.user_id, reject_reason, req.user!.role_code);
+    success(res, formatApiExecution(execution));
+  } catch (err) {
+    next(err);
+  }
+}
+
+/**
+ * POST /api-executions/:api_execution_id/retry — 결과를 모르는 실패 다시 보내기
+ * @author trisakion
+ * @param req params: { api_execution_id }
+ * @param res 200 — HTTP 재호출 후 최종 실행 이력
+ * @param next 오류 전달
+ */
+export async function retryApiExecution(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const executionId = parsePositiveInt(req.params.api_execution_id);
+    if (executionId === null) {
+      fail(res, ERROR_MAP.INVALID_FORMAT);
+      return;
+    }
+    const execution = await service.retryApiExecution(
+      executionId, req.user!.user_id, req.user!.role_code,
+    );
     success(res, formatApiExecution(execution));
   } catch (err) {
     next(err);

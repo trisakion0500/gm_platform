@@ -48,12 +48,12 @@ jobs:
   server-integration-test:
     name: server 통합 테스트 (MySQL, Redis=${{ matrix.redis_enabled }})
     runs-on: ubuntu-latest
-    # 정상 실행 시간은 로컬 기준 약 20초(701건) — MySQL 기동/스키마 적재/설치 시간을 넉넉히 감안해도
+    # 정상 실행 시간은 로컬 기준 약 20초(756건) — MySQL 기동/스키마 적재/설치 시간을 넉넉히 감안해도
     # 15분이면 충분한 여유. 추후 테스트 수가 크게 늘면 조정 필요.
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      # 같은 701개 체크를 세션캐시/로그인리미터가 인메모리 폴백인 경로(false)와 Redis를 실제로
+      # 같은 756개 체크를 세션캐시/로그인리미터가 인메모리 폴백인 경로(false)와 Redis를 실제로
       # 쓰는 경로(true) 양쪽으로 돌려 두 경로 모두 검증한다(README의 "Redis 경로 미검증" 문구는
       # 이 매트릭스 추가로 더 이상 사실이 아니게 되어 함께 갱신 필요).
       matrix:

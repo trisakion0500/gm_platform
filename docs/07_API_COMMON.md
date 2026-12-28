@@ -571,8 +571,13 @@ GM Platform이 외부 게임서버(`project.api_base_url`)를 호출할 때는 `
 | `X-GM-Operator-Id` | 실행 요청자 `user_id`(승인 후 실행이어도 승인자가 아니라 원 요청자) | 항상 |
 | `X-GM-Approver-Id` | 승인자 `user_id` | 승인을 거쳐 실행된 경우만 |
 | `X-GM-Execution-Id` | `api_execution_id` | 항상 |
+| `X-GM-Idempotency-Key` | `api_execution.idempotency_key`(UUID, 실행 생성 시 1회 발급) | 항상 |
 
 게임서버가 감사 로그에 실행자를 남기기 위한 값이며 인증 수단이 아니다. 이름·로그인 ID 대신 숫자 `user_id`만 보내 외부 서버에 개인정보가 나가지 않게 한다. 값은 세션과 실행 이력에서만 채우고(`apiExecution.service.ts`의 `callExternalApi()`), `request_json`은 본문으로만 전달되므로 요청자가 덮어쓸 수 없다.
+
+### X-GM-Idempotency-Key와 게임서버에 기대하는 동작
+
+GM Platform은 타임아웃·연결 실패 등으로 결과를 확정하지 못한 실행을 같은 `X-GM-Idempotency-Key`로 다시 보낼 수 있다(`docs/11_API_SPEC_Part3.md` §11 다시 보내기). 게임서버가 이 값을 멱등 키로 활용해 같은 키의 재요청을 중복 처리하지 않도록 구현해야 중복 지급·중복 처리를 막을 수 있다 — GM Platform 쪽에서는 강제할 수 없는, 게임서버 구현에 의존하는 계약이다. 이 헤더를 지원하지 않는 게임서버는 재전송 시 중복 처리 위험을 그대로 안는다.
 
 ### HMAC-SHA256 서명 방식은 검토 후 도입하지 않기로 결정
 

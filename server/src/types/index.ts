@@ -488,14 +488,24 @@ export interface APIExecutionRow {
   reject_reason: string | null;
   /** 에러 메시지 (없으면 null) */
   error_message: string | null;
+  /** FAILED(50)가 결과를 확정할 수 없는 실패인지 여부 (0:확실한 실패/성공, 1:결과 모름) - 상세 조회 시만 포함 */
+  is_result_unknown?: number;
+  /** 다시 보내기(재전송) 횟수 - 상세 조회 시만 포함 */
+  retry_count?: number;
+  /** 마지막으로 다시 보낸 사용자 이름 (없으면 null) - 상세 조회 시만 포함 */
+  retry_user_name?: string | null;
   /** 요청 일시 */
   requested_at: Date;
   /** 승인 일시 (없으면 null) */
   approved_at: Date | null;
   /** 실행 일시 (없으면 null) */
   executed_at: Date | null;
+  /** 마지막 다시 보내기 일시 (없으면 null) - 상세 조회 시만 포함 */
+  retried_at?: Date | null;
   /** 수정 일시 */
   updated_at: Date;
+  /** 서버가 계산한 다시 보내기 가능 여부(권한 제외 조건) - 상세 조회 시만 포함, 화면은 이 값을 그대로 사용 */
+  is_retryable?: number;
 }
 
 /**

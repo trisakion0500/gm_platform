@@ -15,10 +15,13 @@ BEGIN
 --        project_id를 반환하지 않으면 서비스 레이어가 복호화를 못 한다 — api_base_url/api_key만 반환하던
 --        기존 계약에 project_id를 추가
 -- 수정 : 2026-07-17 trisakion - role_code IN(20,30) 조회를 FN_GET_PROJECT_ROLE_CODE() 호출로 공용화
+-- 수정 : 2026-12-28 trisakion - idempotency_key가 비어있으면(컬럼 추가 전에 생성된 승인대기 건) 이 시점에
+--        UUID()로 채우고 최종 SELECT에 반환 추가 — 승인 즉시 실행되는 HTTP 호출에 X-GM-Idempotency-Key로 실어야 함
 -- 내용 : PENDING(10) → APPROVED(20)
 --        실행 이력 없음 → 31009
 --        status != 10  → 31009
 --        SUPER_ADMIN 외 대상 프로젝트에 DEVELOPER/APPROVER 활성 권한 없음 → 31009 (이력 존재 자체를 숨김)
+--        idempotency_key가 NULL이면 UUID()로 채움 (컬럼 추가 이전에 생성된 건 호환)
 --        api_base_url/api_key 반환 (서비스에서 HTTP 호출에 사용)
 -- 테이블 적용 순서 : api_execution
 -- --------------------------------- --
@@ -28,6 +31,7 @@ BEGIN
     DECLARE v_project_id        BIGINT;
     DECLARE v_api_base_url      VARCHAR(255);
     DECLARE v_api_key           VARCHAR(255);
+    DECLARE v_idempotency_key   CHAR(36);
     DECLARE v_actual_role_code  INT;
 
     DECLARE sql_state      CHAR(5)       DEFAULT '00000';
@@ -45,8 +49,8 @@ BEGIN
 
     transaction_block: BEGIN
 
-        SELECT ae.`status`, p.`project_id`, p.`api_base_url`, p.`api_key`
-        INTO   v_status, v_project_id, v_api_base_url, v_api_key
+        SELECT ae.`status`, p.`project_id`, p.`api_base_url`, p.`api_key`, ae.`idempotency_key`
+        INTO   v_status, v_project_id, v_api_base_url, v_api_key, v_idempotency_key
         FROM `api_execution` ae
         JOIN `api` a ON a.`api_id` = ae.`api_id`
         JOIN `project` p ON p.`project_id` = a.`project_id`
@@ -70,12 +74,17 @@ BEGIN
             END IF;
         END IF;
 
+        IF v_idempotency_key IS NULL THEN
+            SET v_idempotency_key = UUID();
+        END IF;
+
         START TRANSACTION;
 
             UPDATE `api_execution`
             SET `status`          = 20,
                 `approve_user_id` = i_approve_user_id,
                 `approved_at`     = v_now,
+                `idempotency_key` = v_idempotency_key,
                 `updated_at`      = v_now
             WHERE `api_execution_id` = i_api_execution_id
               AND `status` = 10;
@@ -93,7 +102,8 @@ BEGIN
                ae.`request_user_id`, ae.`approve_user_id`, ae.`status`,
                ae.`request_json`, ae.`response_data`, ae.`reject_reason`, ae.`error_message`,
                ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`updated_at`,
-               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id
+               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id,
+               ae.`idempotency_key` AS idempotency_key
         FROM `api_execution` ae
         WHERE ae.`api_execution_id` = i_api_execution_id;
 
@@ -450,6 +460,9 @@ BEGIN
 --        복호화하려면 암호화 시점과 동일한 AAD("project.api_key:{project_id}")가 필요한데, 이 SP가
 --        project_id를 반환하지 않으면 서비스 레이어가 복호화를 못 한다 — api_base_url/api_key만 반환하던
 --        기존 계약에 project_id를 추가
+-- 수정 : 2026-12-28 trisakion - idempotency_key(UUID) 생성 후 저장 + 최종 SELECT에 반환 추가. 게임서버가
+--        X-GM-Idempotency-Key로 재전송(타임아웃 후 재시도 등)을 중복 처리하지 않도록 매 실행 생성 시점에
+--        한 번만 발급한다 — 클라이언트 응답에는 포함하지 않는다(서비스 레이어가 destructure로 제외)
 -- 내용 : API 실행 이력 생성
 --        api 존재·활성 검사 (31006, 30003)
 --        i_is_update=1인데 response_view_type != 3 또는 update_endpoint 없음 (30003)
@@ -458,11 +471,13 @@ BEGIN
 --        api_stage 역할 접근 검사 (20001, 프로젝트 실제 권한 기준)
 --        프로젝트 company 접근 검사 (20001, SUPER_ADMIN 제외)
 --        api_name/endpoint(is_update에 따라 endpoint 또는 update_endpoint)/is_update_execution 스냅샷 저장
+--        idempotency_key = UUID() 발급
 --        is_immediate: is_required_approval=0 또는 OPERATOR(40) 아닌 경우 1 (프로젝트 실제 권한 기준)
 -- 테이블 적용 순서 : api_execution
 -- --------------------------------- --
 
     DECLARE v_now                   DATETIME      DEFAULT NOW();
+    DECLARE v_idempotency_key       CHAR(36)      DEFAULT UUID();
     DECLARE v_api_name              VARCHAR(200);
     DECLARE v_endpoint              VARCHAR(500);
     DECLARE v_update_endpoint       VARCHAR(500);
@@ -554,10 +569,10 @@ BEGIN
         START TRANSACTION;
 
             INSERT INTO `api_execution` (
-                `api_id`, `api_name`, `endpoint`, `is_required_approval`, `is_update_execution`,
+                `api_id`, `api_name`, `endpoint`, `is_required_approval`, `is_update_execution`, `idempotency_key`,
                 `request_user_id`, `status`, `request_json`, `requested_at`, `updated_at`
             ) VALUES (
-                i_api_id, v_api_name, v_target_endpoint, v_is_required_approval, i_is_update,
+                i_api_id, v_api_name, v_target_endpoint, v_is_required_approval, i_is_update, v_idempotency_key,
                 i_request_user_id, 10, i_request_json, v_now, v_now
             );
 
@@ -568,7 +583,8 @@ BEGIN
                ae.`request_user_id`, ae.`approve_user_id`, ae.`status`,
                ae.`request_json`, ae.`response_data`, ae.`reject_reason`, ae.`error_message`,
                ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`updated_at`,
-               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id, v_is_immediate AS is_immediate
+               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id, v_is_immediate AS is_immediate,
+               ae.`idempotency_key` AS idempotency_key
         FROM `api_execution` ae
         WHERE ae.`api_execution_id` = LAST_INSERT_ID();
 
@@ -1598,11 +1614,15 @@ BEGIN
 -- 작성 : 2026-06-30 trisakion
 -- 수정 : 2026-07-17 trisakion - company 단위 스코핑(i_caller_company_id)을 project 단위(user_role)로 좁힘
 -- 수정 : 2026-07-17 trisakion - EXISTS 인라인 체크를 FN_HAS_PROJECT_ROLE() 호출로 공용화
+-- 수정 : 2026-12-28 trisakion - is_result_unknown/retry_count/retried_at/retry_user_name(조인)과
+--        서버가 계산한 is_retryable(SP_RETRY_API_EXECUTION과 동일 조건, 권한 제외)을 추가 — 화면이
+--        "다시 보내기" 버튼 노출 여부를 직접 계산하지 않도록 함
 -- 내용 : API 실행 이력 상세 조회
 --        OPERATOR(40) : 본인 요청 건만 조회 가능 (31009)
 --        비SUPER_ADMIN : 대상 project_id에 대한 실제 활성 user_role이 없으면 조회 불가 (20001)
 -- --------------------------------- --
 
+    DECLARE v_now              DATETIME DEFAULT NOW();
     DECLARE v_request_user_id  BIGINT;
     DECLARE v_project_id       BIGINT;
 
@@ -1646,10 +1666,17 @@ BEGIN
         SELECT ae.`api_execution_id`, ae.`api_id`, ae.`api_name`, ae.`endpoint`, ae.`is_required_approval`, ae.`is_update_execution`,
                ae.`request_user_id`, u1.`user_name` AS `request_user_name`, u2.`user_name` AS `approve_user_name`, ae.`status`,
                ae.`request_json`, ae.`response_data`, ae.`reject_reason`, ae.`error_message`,
-               ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`updated_at`
+               ae.`is_result_unknown`, ae.`retry_count`, u3.`user_name` AS `retry_user_name`,
+               ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`retried_at`, ae.`updated_at`,
+               IF(ae.`status` = 50 AND ae.`is_result_unknown` = 1 AND ae.`idempotency_key` IS NOT NULL
+                  AND ae.`is_update_execution` = 0 AND a.`status` = 1
+                  AND v_now <= (COALESCE(ae.`approved_at`, ae.`requested_at`) + INTERVAL 7 DAY),
+                  1, 0) AS `is_retryable`
         FROM `api_execution` ae
+        JOIN `api` a ON a.`api_id` = ae.`api_id`
         LEFT JOIN `user` u1 ON u1.`user_id` = ae.`request_user_id`
         LEFT JOIN `user` u2 ON u2.`user_id` = ae.`approve_user_id`
+        LEFT JOIN `user` u3 ON u3.`user_id` = ae.`retry_user_id`
         WHERE ae.`api_execution_id` = i_api_execution_id;
 
     END;
@@ -3379,6 +3406,151 @@ BEGIN
 END$
 
 DELIMITER ;
+DROP PROCEDURE IF EXISTS SP_RETRY_API_EXECUTION;
+DELIMITER $
+CREATE PROCEDURE SP_RETRY_API_EXECUTION(
+    IN  i_api_execution_id  BIGINT,  -- 다시 보낼 실행 이력 ID
+    IN  i_retry_user_id     BIGINT,  -- 다시 보내는 사용자 user_id
+    IN  i_caller_role_code  INT      -- 호출자 역할 코드 (10=SUPER_ADMIN 외에는 대상 프로젝트 실제 권한 재검증)
+) COMMENT '결과를 모르는 실패(FAILED+is_result_unknown=1) 재전송 - status 50→20, retry_count/retry_user_id/retried_at 기록'
+BEGIN
+-- --------------------------------- --
+-- 명칭 : SP_RETRY_API_EXECUTION
+-- 작성 : 2026-12-28 trisakion
+-- 내용 : 결과를 모르는 실패(FAILED(50)+is_result_unknown=1)를 같은 idempotency_key로 다시 호출할 수 있도록
+--        status를 20(APPROVED)로 되돌린다 — 이미 승인된 내용을 한 글자도 바꾸지 않고(요청 본문을 받지 않음)
+--        그대로 재전송하는 것이므로 재승인을 요구하지 않는다(approve_user_id는 원래 값을 그대로 둔다).
+--        실행 이력 없음 → 31009
+--        status != 50 OR is_result_unknown != 1 OR idempotency_key IS NULL OR is_update_execution = 1
+--          OR COALESCE(approved_at, requested_at) 기준 7일 초과 → 31009
+--          (PENDING/편집 그리드 저장/이미 확실한 결과/키 없음/기한 초과를 전부 "재전송 불가 상태"로 묶어
+--           기존 approve/reject의 존재 은닉 정책과 동일하게 31009로 통일)
+--        api 비활성(status != 1) → 30003 (SP_CREATE_API_EXECUTION과 동일 규칙)
+--        대상 프로젝트 실제 권한 없음(SUPER_ADMIN 제외) → 31009 (이력 존재 자체를 숨김, approve/reject와 동일)
+--        OPERATOR(40) : 본인 요청 건이 아니면 31009
+--        api_stage 역할 접근 검사 → 20001 (SP_CREATE_API_EXECUTION과 동일 규칙)
+--        api_base_url/api_key/project_id/idempotency_key 반환 (서비스가 같은 request_json으로 재호출)
+-- 테이블 적용 순서 : api_execution
+-- --------------------------------- --
+
+    DECLARE v_now               DATETIME      DEFAULT NOW();
+    DECLARE v_status            TINYINT;
+    DECLARE v_is_result_unknown TINYINT;
+    DECLARE v_idempotency_key   CHAR(36);
+    DECLARE v_is_update         TINYINT;
+    DECLARE v_request_user_id   BIGINT;
+    DECLARE v_approved_at       DATETIME;
+    DECLARE v_requested_at      DATETIME;
+    DECLARE v_api_status        TINYINT;
+    DECLARE v_api_stage         TINYINT;
+    DECLARE v_project_id        BIGINT;
+    DECLARE v_api_base_url      VARCHAR(255);
+    DECLARE v_api_key           VARCHAR(255);
+    DECLARE v_actual_role_code  INT;
+
+    DECLARE sql_state      CHAR(5)       DEFAULT '00000';
+    DECLARE error_no       INT           DEFAULT 0;
+    DECLARE error_message  VARCHAR(255)  DEFAULT '';
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        GET DIAGNOSTICS CONDITION 1
+            sql_state     = RETURNED_SQLSTATE,
+            error_no      = MYSQL_ERRNO,
+            error_message = MESSAGE_TEXT;
+        ROLLBACK;
+        SELECT 99 AS RESULT, sql_state AS SQL_STATE, error_no AS ERROR_NO, error_message AS ERROR_MESSAGE;
+    END;
+
+    transaction_block: BEGIN
+
+        SELECT ae.`status`, ae.`is_result_unknown`, ae.`idempotency_key`, ae.`is_update_execution`,
+               ae.`request_user_id`, ae.`approved_at`, ae.`requested_at`,
+               a.`status`, a.`api_stage`, a.`project_id`, p.`api_base_url`, p.`api_key`
+        INTO   v_status, v_is_result_unknown, v_idempotency_key, v_is_update,
+               v_request_user_id, v_approved_at, v_requested_at,
+               v_api_status, v_api_stage, v_project_id, v_api_base_url, v_api_key
+        FROM `api_execution` ae
+        JOIN `api` a ON a.`api_id` = ae.`api_id`
+        JOIN `project` p ON p.`project_id` = a.`project_id`
+        WHERE ae.`api_execution_id` = i_api_execution_id;
+
+        IF v_project_id IS NULL THEN
+            SELECT 31009 AS RESULT;
+            LEAVE transaction_block;
+        END IF;
+
+        IF v_status != 50 OR v_is_result_unknown != 1 OR v_idempotency_key IS NULL OR v_is_update = 1
+           OR v_now > (COALESCE(v_approved_at, v_requested_at) + INTERVAL 7 DAY) THEN
+            SELECT 31009 AS RESULT;
+            LEAVE transaction_block;
+        END IF;
+
+        IF v_api_status != 1 THEN
+            SELECT 30003 AS RESULT;
+            LEAVE transaction_block;
+        END IF;
+
+        -- 대상 프로젝트 실제 권한 재검증 (SP_CREATE_API_EXECUTION과 동일 이유 - 세션 role_code는 신뢰하지 않음)
+        IF i_caller_role_code = 10 THEN
+            SET v_actual_role_code = 10;
+        ELSE
+            SET v_actual_role_code = FN_GET_PROJECT_ROLE_CODE(i_retry_user_id, v_project_id);
+        END IF;
+
+        IF v_actual_role_code IS NULL THEN
+            SELECT 31009 AS RESULT;
+            LEAVE transaction_block;
+        END IF;
+
+        IF v_actual_role_code = 40 AND v_request_user_id != i_retry_user_id THEN
+            SELECT 31009 AS RESULT;
+            LEAVE transaction_block;
+        END IF;
+
+        IF v_api_stage = 20 AND v_actual_role_code NOT IN (10, 20) THEN
+            SELECT 20001 AS RESULT;
+            LEAVE transaction_block;
+        END IF;
+        IF v_api_stage = 30 AND v_actual_role_code NOT IN (10, 20, 30) THEN
+            SELECT 20001 AS RESULT;
+            LEAVE transaction_block;
+        END IF;
+
+        START TRANSACTION;
+
+            UPDATE `api_execution`
+            SET `status`        = 20,
+                `retry_count`   = `retry_count` + 1,
+                `retry_user_id` = i_retry_user_id,
+                `retried_at`    = v_now,
+                `updated_at`    = v_now
+            WHERE `api_execution_id` = i_api_execution_id
+              AND `status` = 50;
+
+            IF ROW_COUNT() = 0 THEN
+                ROLLBACK;
+                SELECT 31009 AS RESULT;
+                LEAVE transaction_block;
+            END IF;
+
+        COMMIT;
+
+        SELECT 0 AS RESULT;
+        SELECT ae.`api_execution_id`, ae.`api_id`, ae.`api_name`, ae.`endpoint`, ae.`is_required_approval`, ae.`is_update_execution`,
+               ae.`request_user_id`, ae.`approve_user_id`, ae.`status`,
+               ae.`request_json`, ae.`response_data`, ae.`reject_reason`, ae.`error_message`,
+               ae.`requested_at`, ae.`approved_at`, ae.`executed_at`, ae.`updated_at`,
+               v_api_base_url AS api_base_url, v_api_key AS api_key, v_project_id AS project_id,
+               v_idempotency_key AS idempotency_key
+        FROM `api_execution` ae
+        WHERE ae.`api_execution_id` = i_api_execution_id;
+
+    END;
+
+END$
+
+DELIMITER ;
+
 DROP PROCEDURE IF EXISTS SP_SIGNUP_USER;
 DELIMITER $
 CREATE PROCEDURE SP_SIGNUP_USER(
@@ -3631,11 +3803,12 @@ DELIMITER ;
 DROP PROCEDURE IF EXISTS SP_UPDATE_API_EXECUTION_RESULT;
 DELIMITER $
 CREATE PROCEDURE SP_UPDATE_API_EXECUTION_RESULT(
-    IN  i_api_execution_id  BIGINT,        -- 대상 실행 이력 ID
-    IN  i_status            TINYINT,       -- 40=SUCCESS, 50=FAILED
-    IN  i_response_data     LONGTEXT,      -- 응답 데이터 (실패 시 NULL)
-    IN  i_error_message     VARCHAR(2000)  -- 에러 메시지 (성공 시 NULL)
-) COMMENT 'API 실행 결과 반영 - status 10/20→40/50, 이미 종결된 건은 31009로 스킵'
+    IN  i_api_execution_id    BIGINT,        -- 대상 실행 이력 ID
+    IN  i_status              TINYINT,       -- 40=SUCCESS, 50=FAILED
+    IN  i_response_data       LONGTEXT,      -- 응답 데이터 (실패 시 NULL)
+    IN  i_error_message       VARCHAR(2000), -- 에러 메시지 (성공 시 NULL)
+    IN  i_is_result_unknown   TINYINT        -- FAILED가 결과를 확정할 수 없는 실패인지 (0:확실한 실패/성공, 1:결과 모름) - 서비스가 오류 종류로 판단해 전달
+) COMMENT 'API 실행 결과 반영 - status 10/20→40/50, is_result_unknown 기록, 이미 종결된 건은 31009로 스킵'
 BEGIN
 -- --------------------------------- --
 -- 명칭 : SP_UPDATE_API_EXECUTION_RESULT
@@ -3644,9 +3817,12 @@ BEGIN
 --        즉시실행 대기 중 사용자가 취소(10→60)하면 이 SP가 뒤늦게 도착한 HTTP 응답으로
 --        status를 다시 40/50으로 덮어써 CANCELED가 사라지는 레이스가 있었음 — 가드 없이
 --        무조건 UPDATE하던 것이 원인.
+-- 수정 : 2026-12-28 trisakion - i_is_result_unknown 파라미터 추가, 그대로 컬럼에 저장. 결과를 모르는
+--        FAILED(다시 보내기 후보)와 확실한 FAILED/SUCCESS를 구분하는 값으로, 판단 자체는 서비스 레이어
+--        (callExternalApi)가 오류 종류로 수행하고 이 SP는 그 결과를 그대로 반영만 한다.
 -- 내용 : HTTP 호출 결과를 api_execution 에 반영
 --        status → 40(SUCCESS) 또는 50(FAILED)
---        executed_at = NOW()
+--        is_result_unknown, executed_at = NOW() 반영
 --        대상 status가 10(PENDING, 즉시실행) 또는 20(APPROVED, 승인 후 실행)이 아니면
 --        (취소·반려 등으로 이미 종결) 갱신하지 않고 31009 반환
 -- 테이블 적용 순서 : api_execution
@@ -3672,11 +3848,12 @@ BEGIN
         START TRANSACTION;
 
             UPDATE `api_execution`
-            SET `status`        = i_status,
-                `response_data` = i_response_data,
-                `error_message` = i_error_message,
-                `executed_at`   = v_now,
-                `updated_at`    = v_now
+            SET `status`             = i_status,
+                `response_data`      = i_response_data,
+                `error_message`      = i_error_message,
+                `is_result_unknown`  = i_is_result_unknown,
+                `executed_at`        = v_now,
+                `updated_at`         = v_now
             WHERE `api_execution_id` = i_api_execution_id
               AND `status` IN (10, 20);
 

@@ -149,6 +149,9 @@ router.get('/',                          authenticate, requireRole(ROLE.SUPER_AD
  *     summary: 실행 이력 단건 조회
  *     description: |
  *       `request_json`(요청 파라미터 JSON)과 `response_data`(응답 데이터 JSON)가 추가로 포함된다.
+ *       `is_result_unknown`(1이면 결과를 확정할 수 없는 FAILED), `retry_count`, `retry_user_name`, `retried_at`과
+ *       서버가 계산한 `is_retryable`(권한을 제외한 다시 보내기 가능 조건)도 포함된다 — 화면은 `is_retryable`을
+ *       그대로 써서 "같은 요청 다시 보내기" 버튼 노출 여부를 판단해야 한다.
  *       OPERATOR는 본인 요청 이력만 조회 가능. 타인 이력 접근 시 31009 반환 (정보 은닉).
  *     security:
  *       - bearerAuth: []
@@ -266,6 +269,46 @@ router.post('/:api_execution_id/approve', authenticate, requireRole(ROLE.SUPER_A
  *         $ref: '#/components/responses/NotFound'
  */
 router.post('/:api_execution_id/reject',  authenticate, requireRole(ROLE.SUPER_ADMIN, ROLE.DEVELOPER, ROLE.APPROVER),                              ctrl.rejectApiExecution);
+
+/**
+ * @swagger
+ * /api-executions/{api_execution_id}/retry:
+ *   post:
+ *     tags: [ApiExecution]
+ *     summary: 결과를 모르는 실패 다시 보내기
+ *     description: |
+ *       FAILED(50)이면서 is_result_unknown=1(결과를 확정할 수 없는 실패 — 타임아웃·무응답·5xx 등)인 이력을
+ *       같은 idempotency_key로 다시 호출한다. 요청 본문은 받지 않는다 — 저장된 request_json을 그대로 재호출하므로
+ *       내용을 바꿀 수 없다. 이미 승인됐던 건도 재승인을 요구하지 않는다(승인자는 원래 승인자로 유지).
+ *       조건: status=50, is_result_unknown=1, idempotency_key 존재, is_update_execution=0(편집 그리드 저장 제외),
+ *       COALESCE(approved_at, requested_at) 기준 7일 이내, API가 활성(status=1).
+ *       권한은 세션 role_code가 아니라 대상 프로젝트의 실제 권한으로 확인한다 — OPERATOR는 본인이 요청한 건만,
+ *       SUPER_ADMIN·DEVELOPER·APPROVER는 프로젝트의 건을 보낼 수 있다. api_stage 검사도 실행 생성과 동일하게 적용된다.
+ *       대상 게임서버가 X-GM-Idempotency-Key를 지원하지 않으면 중복 처리를 막지 못한다.
+ *     security:
+ *       - bearerAuth: []
+ *     x-required-roles: SUPER_ADMIN, DEVELOPER, APPROVER, OPERATOR
+ *     parameters:
+ *       - in: path
+ *         name: api_execution_id
+ *         required: true
+ *         schema: { type: integer, example: 10 }
+ *     responses:
+ *       200:
+ *         description: 재전송 완료 — HTTP 호출 후 최종 실행 이력
+ *         content:
+ *           application/json:
+ *             example:
+ *               result: 0
+ *               data: null
+ *       401:
+ *         $ref: '#/components/responses/Unauthorized'
+ *       403:
+ *         $ref: '#/components/responses/Forbidden'
+ *       404:
+ *         $ref: '#/components/responses/NotFound'
+ */
+router.post('/:api_execution_id/retry',   authenticate, requireRole(ROLE.SUPER_ADMIN, ROLE.DEVELOPER, ROLE.APPROVER, ROLE.OPERATOR),               ctrl.retryApiExecution);
 
 /**
  * @swagger

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Spin } from 'antd';
+import { Alert, Button, Card, Descriptions, Popconfirm, Spin } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
 import PageHeader from '../../../components/common/PageHeader';
 import StatusBadge from '../../../components/common/StatusBadge';
@@ -19,9 +19,10 @@ function ExecutionDetailPage() {
   const navigate = useNavigate();
   const [execution, setExecution] = useState<ApiExecutionRow | null>(null);
   const [loading, setLoading] = useState(true);
+  const [retrying, setRetrying] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  useEffect(() => {
+  function load(): void {
     setLoading(true);
     apiExecutionApi
       .getApiExecution(Number(api_execution_id))
@@ -30,7 +31,22 @@ function ExecutionDetailPage() {
         setErrorMessage(getErrorMessage(err, '실행 이력 정보를 불러오지 못했습니다.'));
       })
       .finally(() => setLoading(false));
-  }, [api_execution_id]);
+  }
+
+  useEffect(load, [api_execution_id]);
+
+  async function handleRetry(): Promise<void> {
+    if (!execution)
+      return;
+    setRetrying(true);
+    try {
+      setExecution(await apiExecutionApi.retryApiExecution(execution.api_execution_id));
+    } catch (err) {
+      setErrorMessage(getErrorMessage(err, '다시 보내기에 실패했습니다.'));
+    } finally {
+      setRetrying(false);
+    }
+  }
 
   if (loading)
     return <Spin />;
@@ -50,7 +66,40 @@ function ExecutionDetailPage() {
 
   return (
     <>
-      <PageHeader title="실행 이력 상세" extra={<Button onClick={() => navigate('/executions')}>목록으로</Button>} />
+      <PageHeader
+        title="실행 이력 상세"
+        extra={
+          <>
+            {execution.is_retryable === 1 && (
+              <Popconfirm
+                title="같은 멱등 키로 다시 보냅니다. 대상 서버가 X-GM-Idempotency-Key를 지원하지 않으면 중복 처리될 수 있습니다."
+                onConfirm={handleRetry}
+              >
+                <Button type="primary" loading={retrying}>같은 요청 다시 보내기</Button>
+              </Popconfirm>
+            )}
+            <Button onClick={() => navigate('/executions')}>목록으로</Button>
+          </>
+        }
+      />
+      {errorMessage && (
+        <Alert type="error" message={errorMessage} showIcon closable onClose={() => setErrorMessage(null)} style={{ marginBottom: 16 }} />
+      )}
+      {execution.is_result_unknown === 1 && (
+        <Alert
+          type="warning"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="결과를 확인하지 못했습니다. 이미 처리됐을 수 있으니 새로 실행하지 마세요."
+          description={
+            execution.is_update_execution === 1
+              ? '다시 조회해 저장됐는지 확인하세요.'
+              : execution.retry_count! > 0
+                ? `다시 보내기 ${execution.retry_count}회 시도(마지막: ${execution.retry_user_name ?? '-'}, ${execution.retried_at ?? '-'})`
+                : undefined
+          }
+        />
+      )}
       <Descriptions bordered column={2} styles={{ label: { width: 140 } }} style={{ marginBottom: 16 }}>
         <Descriptions.Item label="실행ID">{execution.api_execution_id}</Descriptions.Item>
         <Descriptions.Item label="API명">{execution.api_name}</Descriptions.Item>
