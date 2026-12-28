@@ -3,13 +3,13 @@
   "diagram_type": "workflow",
   "meta": {
     "title": "GM Platform (멀티테넌트 GM-Tool 플랫폼)",
-    "subtitle": "운영자의 API 실행 — 요청부터 승인·반려·취소까지",
+    "subtitle": "운영자의 API 실행 — 요청부터 승인·반려·취소·다시 보내기까지",
     "output": "docs/diagrams/operator-workflow.html",
     "quality_profile": "showcase",
     "locale": "ko",
     "repository": {
       "url": "https://github.com/trisakion0500/gm_platform.git",
-      "revision": "74ae5adbf187a3e680b726c4ddce21cf69c79b02"
+      "revision": "8579f0c355b1bf2b5bdd08584d3bd2400e290a52"
     }
   },
   "lanes": [
@@ -30,30 +30,36 @@
     { "id": "create_execution", "lane": "server", "col": 1, "type": "backend", "label": "실행 요청 생성", "sublabel": "POST /apis/:id/execute", "tag": "항상 status=10(PENDING)",
       "sources": [
         { "path": "server/src/routes/api.ts", "line": 468 },
-        { "path": "server/src/services/apiExecution.service.ts", "line": 97 },
-        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 129, "end_line": 134 }
+        { "path": "server/src/services/apiExecution.service.ts", "line": 142 },
+        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 134, "end_line": 140 }
       ] },
     { "id": "gate", "lane": "server", "col": 2, "type": "backend", "label": "즉시실행 판정", "sublabel": "is_required_approval · 역할 기준", "tag": "is_immediate",
       "sources": [
-        { "path": "server/src/services/apiExecution.service.ts", "line": 100 },
-        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 125 }
+        { "path": "server/src/services/apiExecution.service.ts", "line": 145 },
+        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 130 }
       ] },
-    { "id": "call_target", "lane": "target", "col": 3, "type": "external", "label": "대상 게임서버 호출", "sublabel": "X-API-Key HTTP POST",
-      "sources": [{ "path": "server/src/services/apiExecution.service.ts", "line": 56 }] },
+    { "id": "call_target", "lane": "target", "col": 3, "type": "external", "label": "대상 게임서버 호출", "sublabel": "X-API-Key · 멱등 키 동봉",
+      "sources": [{ "path": "server/src/services/apiExecution.service.ts", "line": 82, "end_line": 89 }] },
     { "id": "pending_review", "lane": "approval", "col": 3, "type": "messagebus", "label": "승인 대기열", "sublabel": "GET /api-executions/pending",
       "sources": [
         { "path": "server/src/routes/apiExecution.ts", "line": 69 },
-        { "path": "server/src/services/apiExecution.service.ts", "line": 149 }
+        { "path": "server/src/services/apiExecution.service.ts", "line": 194, "end_line": 201 }
       ] },
-    { "id": "reflect_result", "lane": "server", "col": 4, "type": "database", "label": "결과 반영", "sublabel": "status 40(성공) / 50(실패)",
-      "sources": [{ "path": "database/procedures/SP_UPDATE_API_EXECUTION_RESULT.sql", "line": 44, "end_line": 51 }] },
+    { "id": "reflect_result", "lane": "server", "col": 4, "type": "database", "label": "결과 반영", "sublabel": "status 40(성공) / 50(실패)", "tag": "50이면 is_result_unknown도 기록",
+      "sources": [{ "path": "database/procedures/SP_UPDATE_API_EXECUTION_RESULT.sql", "line": 48, "end_line": 56 }] },
     { "id": "approve_reject", "lane": "approval", "col": 4, "type": "security", "label": "승인 / 반려", "sublabel": "SUPER_ADMIN · DEVELOPER · APPROVER",
       "sources": [
-        { "path": "server/src/routes/apiExecution.ts", "line": 227 },
-        { "path": "server/src/routes/apiExecution.ts", "line": 268 }
+        { "path": "server/src/routes/apiExecution.ts", "line": 230 },
+        { "path": "server/src/routes/apiExecution.ts", "line": 271 }
       ] },
     { "id": "cancel_request", "lane": "client", "col": 4, "type": "external", "label": "요청자 취소", "sublabel": "POST .../cancel (본인만)",
-      "sources": [{ "path": "server/src/routes/apiExecution.ts", "line": 311 }] },
+      "sources": [{ "path": "server/src/routes/apiExecution.ts", "line": 354 }] },
+    { "id": "retry", "lane": "server", "col": 3, "type": "external", "label": "다시 보내기", "sublabel": "50 → 20 · 재승인 없음", "tag": "POST /api-executions/:id/retry",
+      "sources": [
+        { "path": "server/src/routes/apiExecution.ts", "line": 311 },
+        { "path": "server/src/services/apiExecution.service.ts", "line": 266, "end_line": 289 },
+        { "path": "database/procedures/SP_RETRY_API_EXECUTION.sql", "line": 113, "end_line": 120 }
+      ] },
     { "id": "rejected", "lane": "approval", "col": 5, "type": "security", "label": "반려 확정", "sublabel": "status 30",
       "sources": [{ "path": "database/procedures/SP_REJECT_API_EXECUTION.sql", "line": 68, "end_line": 74 }] },
     { "id": "canceled", "lane": "server", "col": 5, "type": "database", "label": "취소 확정", "sublabel": "status 60",
@@ -69,11 +75,14 @@
     { "id": "pending-cancel", "from": "pending_review", "to": "cancel_request", "label": "취소 요청", "variant": "dashed" },
     { "id": "approve-call", "from": "approve_reject", "to": "call_target", "label": "승인 후 호출", "variant": "emphasis", "role": "return" },
     { "id": "approve-rejected", "from": "approve_reject", "to": "rejected", "label": "반려", "variant": "security", "role": "error" },
-    { "id": "cancel-canceled", "from": "cancel_request", "to": "canceled", "label": "취소 처리", "variant": "dashed" }
+    { "id": "cancel-canceled", "from": "cancel_request", "to": "canceled", "label": "취소 처리", "variant": "dashed" },
+    { "id": "reflect-retry", "from": "reflect_result", "to": "retry", "label": "결과 모름일 때만", "variant": "dashed" },
+    { "id": "retry-call", "from": "retry", "to": "call_target", "label": "같은 키로 재호출", "variant": "emphasis", "role": "return" }
   ],
   "cards": [
     { "dot": "cyan", "title": "PENDING은 항상 거쳐간다", "items": ["즉시실행(is_immediate=1)이어도 api_execution은 먼저 status=10(PENDING)으로 INSERT된 뒤 바로 HTTP 호출로 이어진다", "OPERATOR + is_required_approval=1인 경우만 승인 대기로 멈춘다(SP_CREATE_API_EXECUTION)"] },
     { "dot": "emerald", "title": "승인 경로는 세션값이 아니라 실제 권한으로 재검증", "items": ["SUPER_ADMIN은 무조건 허용되고, 그 외에는 세션 role_code가 아니라 대상 프로젝트의 실제 role_code(FN_GET_PROJECT_ROLE_CODE)가 DEVELOPER·APPROVER일 때만 허용된다", "취소는 역할과 무관하게 요청자 본인(request_user_id)만 가능하다(SP_CANCEL_API_EXECUTION)"] },
-    { "dot": "rose", "title": "종결된 건은 덮어쓰지 않는다", "items": ["외부 응답이 뒤늦게 와도 UPDATE WHERE status IN (10,20) 가드 때문에 이미 취소·반려된 건은 결과로 덮어써지지 않는다(SP_UPDATE_API_EXECUTION_RESULT)"] }
+    { "dot": "rose", "title": "종결된 건은 덮어쓰지 않는다", "items": ["외부 응답이 뒤늦게 와도 UPDATE WHERE status IN (10,20) 가드 때문에 이미 취소·반려된 건은 결과로 덮어써지지 않는다(SP_UPDATE_API_EXECUTION_RESULT)", "결과 모름인 50(FAILED, is_result_unknown=1)만 예외로 다시 보내기(POST .../retry)를 통해 20(APPROVED)으로 돌아간다(SP_RETRY_API_EXECUTION)"] },
+    { "dot": "amber", "title": "결과를 모르는 실패만 다시 보낸다", "items": ["타임아웃·연결 실패·5xx·성공 후 결과 저장 실패는 결과 모름(is_result_unknown=1)으로 남긴다. 4xx나 result≠0 응답은 확실한 실패(0)다. 단, 다시 보낸 호출이 또 실패하면 종류와 상관없이 결과 모름으로 둔다", "멱등 키(UUID)는 실행 이력을 만들 때 한 번 발급해 저장하고, 다시 보낼 때 요청 본문과 키를 그대로 쓴다", "조건: 7일 이내, 편집 그리드 저장 제외. OPERATOR는 본인 요청만 가능하고, 권한은 대상 프로젝트의 실제 role_code로 다시 확인한다", "한계: 게임서버가 이 헤더를 지원해야 중복이 막힌다. 다시 보내기 대신 새로 실행하면 새 키가 발급된다"] }
   ]
 }

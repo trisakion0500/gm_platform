@@ -9,7 +9,7 @@
     "locale": "ko",
     "repository": {
       "url": "https://github.com/trisakion0500/gm_platform.git",
-      "revision": "74ae5adbf187a3e680b726c4ddce21cf69c79b02"
+      "revision": "8579f0c355b1bf2b5bdd08584d3bd2400e290a52"
     }
   },
   "mainPath": ["created", "staging", "live"],
@@ -27,7 +27,7 @@
     { "id": "live", "type": "success", "label": "운영(40)", "sublabel": "실제 서비스 노출",
       "sources": [
         { "path": "client/src/pages/admin/apis/ApiDetailPage.tsx", "line": 311 },
-        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 108, "end_line": 116 }
+        { "path": "database/procedures/SP_CREATE_API_EXECUTION.sql", "line": 113, "end_line": 121 }
       ] }
   ],
   "transitions": [
