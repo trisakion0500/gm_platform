@@ -100,6 +100,35 @@ test('api_key가 없으면(encryptedApiKey=null) project_id가 없어도 정상�
   assert.deepEqual(dbCalls[0], [4, 40, JSON.stringify({ result: 0 }), null, 0]); // SUCCESS, is_result_unknown=0
 });
 
+test('api_key 복호화 실패는 외부 호출 전 확실한 실패(is_result_unknown=0)로 처리하고, 로그에 암호문을 남기지 않는다', async (t) => {
+  dbCalls.length = 0;
+  const postMock = t.mock.method(axios, 'post', async () => {
+    throw new Error('should not be called');
+  });
+  const errorMock = t.mock.method(logger, 'error', () => {});
+
+  await callExternalApi(7, 'http://example.com/api', {}, 'v2:not-decryptable', 10, 10, null, 'key-7');
+
+  assert.equal(postMock.mock.callCount(), 0, '외부 API 호출이 없어야 한다');
+  assert.deepEqual(dbCalls, [[7, 50, null, '서버 내부 오류로 실행하지 못했습니다.', 0]]);
+  assert.equal(errorMock.mock.callCount(), 1, '원인을 알 수 있는 에러 로그가 남아야 한다');
+  for (const arg of errorMock.mock.calls[0].arguments)
+    assert.doesNotMatch(String(arg), /not-decryptable/, '로그에 암호문이 남으면 안 된다');
+});
+
+test('api_key 복호화 실패 + 다시 보내기(isRetry=true)는 결과 모름(is_result_unknown=1)으로 처리한다', async (t) => {
+  dbCalls.length = 0;
+  const postMock = t.mock.method(axios, 'post', async () => {
+    throw new Error('should not be called');
+  });
+  t.mock.method(logger, 'error', () => {});
+
+  await callExternalApi(8, 'http://example.com/api', {}, 'v2:not-decryptable', 10, 10, null, 'key-8', true);
+
+  assert.equal(postMock.mock.callCount(), 0, '외부 API 호출이 없어야 한다');
+  assert.deepEqual(dbCalls, [[8, 50, null, '서버 내부 오류로 실행하지 못했습니다.', 1]]);
+});
+
 test('4xx 응답은 확실한 실패(is_result_unknown=0)로 처리한다', async (t) => {
   dbCalls.length = 0;
   t.mock.method(axios, 'post', async () => {
