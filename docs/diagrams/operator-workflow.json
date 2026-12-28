@@ -3,7 +3,7 @@
   "diagram_type": "workflow",
   "meta": {
     "title": "GM Platform (멀티테넌트 GM-Tool 플랫폼)",
-    "subtitle": "요청부터 승인·반려·취소·다시 보내기까지",
+    "subtitle": "운영자의 API 실행 — 요청부터 승인·반려·취소·다시 보내기까지",
     "output": "docs/diagrams/operator-workflow.html",
     "quality_profile": "showcase",
     "locale": "ko",
@@ -54,7 +54,7 @@
       ] },
     { "id": "cancel_request", "lane": "client", "col": 4, "type": "external", "label": "요청자 취소", "sublabel": "POST .../cancel (본인만)",
       "sources": [{ "path": "server/src/routes/apiExecution.ts", "line": 354 }] },
-    { "id": "retry", "lane": "target", "col": 4, "type": "external", "label": "다시 보내기", "sublabel": "POST /api-executions/:id/retry", "tag": "50 → 20 · 재승인 없음",
+    { "id": "retry", "lane": "server", "col": 3, "type": "external", "label": "다시 보내기", "sublabel": "50 → 20 · 재승인 없음", "tag": "POST /api-executions/:id/retry",
       "sources": [
         { "path": "server/src/routes/apiExecution.ts", "line": 311 },
         { "path": "server/src/services/apiExecution.service.ts", "line": 266, "end_line": 289 },
