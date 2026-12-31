@@ -78,6 +78,13 @@ company
 `SP_MARK_API_INDEX_SYNC_FAILED`, `SP_DELETE_API_INDEX_SYNC`)는 각각 테이블 하나만 써서 이 순서표의
 적용 대상이 아니다(단일 테이블 쓰기는 애초에 다른 SP와 데드락을 일으킬 잠금 순서 자체가 없다).
 
+## 트랜잭션 격리 수준
+
+이 DB(`gm_platform`)는 읽기 DB가 하나뿐이라 읽기 위치(마스터/슬레이브) 규칙은 적용 대상이 아니다. 격리 수준은
+`SELECT @@global.transaction_isolation, @@session.transaction_isolation`으로 확인한 실제 값이 global/session
+모두 `REPEATABLE-READ`(MySQL InnoDB 기본값)이며, `server/src/config/db.ts`의 pool 생성 옵션이나 그 외 코드/설정
+어디에도 이를 바꾸는 곳이 없다 — 즉 기본값을 그대로 쓴다.
+
 ## 예외 — advisory lock
 
 `SP_LOCK_ACQUIRE`/`SP_LOCK_RELEASE`(`GET_LOCK`/`RELEASE_LOCK` 기반, 인스턴스 간 배치 중복실행 방지용)는

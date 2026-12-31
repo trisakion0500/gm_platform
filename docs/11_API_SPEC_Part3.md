@@ -27,6 +27,8 @@ API 실행은 모두 `api_execution` 테이블을 기준으로 관리한다.
 | 50    | FAILED   |
 | 60    | CANCELED |
 
+APPROVED(20)는 두 가지 경우를 모두 포함한다 — `approve_user_id`가 `NULL`이면 즉시실행(승인 없이 바로 외부 호출을 기다리는 중)이고, 값이 있으면 승인을 거쳐 외부 호출을 기다리는 중이다.
+
 ---
 
 # 3. Execution Permission & State Transition
@@ -47,13 +49,12 @@ API 실행은 모두 `api_execution` 테이블을 기준으로 관리한다.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> PENDING : SP_CREATE_API_EXECUTION
+    [*] --> APPROVED : 즉시 실행(SP_CREATE_API_EXECUTION, approve_user_id=NULL)
+    [*] --> PENDING : 승인필요(OPERATOR, SP_CREATE_API_EXECUTION)
 
-    PENDING --> SUCCESS : 즉시 실행 성공
-    PENDING --> FAILED : 즉시 실행 실패
+    PENDING --> APPROVED : 승인 (SA/DEV/APPROVER)
+    PENDING --> REJECTED : 반려 (SA/DEV/APPROVER)
     PENDING --> CANCELED : 취소(본인)
-    PENDING --> APPROVED : 승인 (OPERATOR 승인필요 건)
-    PENDING --> REJECTED : 반려 (OPERATOR 승인필요 건)
 
     APPROVED --> SUCCESS : HTTP 호출 성공
     APPROVED --> FAILED : HTTP 호출 실패
@@ -66,7 +67,11 @@ stateDiagram-v2
     CANCELED --> [*]
 ```
 
-FAILED에서 APPROVED로 되돌아가는 전이는 §11의 다시 보내기 전용이며, `is_result_unknown=1`(결과를 확정할 수 없는 실패)인 건만 가능하다. 재승인 절차 없이 바로 HTTP 호출로 이어진다(승인자는 원래 승인자로 유지).
+즉시 실행(§3.1 표의 위 두 조건)은 처음부터 APPROVED(20, `approve_user_id=NULL`)로 생성돼 PENDING(10)을 거치지 않는다 — 외부 호출 응답을 기다리는 동안 승인 대기 목록에 노출되거나 승인/반려/취소가 끼어드는 일이 없다(세 전이 모두 PENDING(10)에서만 가능하도록 이미 제한돼 있어 자동으로 제외된다). 이전에는 즉시 실행도 일단 PENDING으로 INSERT된 뒤 바로 HTTP 호출로 이어져, 그 사이 승인 대기 목록에 노출되고 승인(중복 호출 위험)·반려·취소(외부에서는 처리됐는데 이력만 종결되는 불일치)가 끼어들 수 있는 버그가 있었다 — 지금은 생성 시점에 바로 APPROVED로 INSERT해 이 경로 자체를 없앴다.
+
+FAILED에서 APPROVED로 되돌아가는 전이는 §11의 다시 보내기 전용이며, `is_result_unknown=1`(결과를 확정할 수 없는 실패)인 건만 가능하다. 재승인 절차 없이 바로 HTTP 호출로 이어진다(승인자는 원래 승인자로 유지 — 즉시 실행이었던 건은 `approve_user_id=NULL`도 그대로 유지된다).
+
+**한계**: APPROVED(20) 상태로 외부 호출을 기다리는 동안 서버가 죽으면 그 건은 20에 영구히 남는다. 다시 보내기 대상은 FAILED(50)뿐이라 이 상태에서는 자동 복구되지 않으므로, 외부 게임서버가 실제로 처리했는지 운영자가 직접 확인해야 한다.
 
 ---
 

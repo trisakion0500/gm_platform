@@ -1250,6 +1250,150 @@ Check "비활성 API 다시보내기 차단 #2" (Req POST /api-executions/$INACT
 Check "비활성 API 다시보내기 차단 #3" (Req POST /api-executions/$INACTIVE_EXEC_ID/retry $null $TOKEN) 30003
 
 # ============================================================
+# 13D. 즉시실행 PENDING 노출 레이스 컨디션 회귀 (지연 응답)
+# ============================================================
+# 배경: 즉시실행(is_immediate=1) 건은 과거엔 PENDING(10)으로 INSERT된 뒤 외부 호출 응답을 기다리는 동안에도
+# 그 PENDING이 그대로 남아, 그 사이 승인 대기 목록에 노출되고 승인(중복 호출 위험)·반려·취소(외부에서는
+# 처리됐는데 이력만 종결되는 불일치)가 끼어들 수 있었다. SP_CREATE_API_EXECUTION이 즉시실행 건을 처음부터
+# APPROVED(20)로 INSERT하도록 고쳐 이 레이스를 구조적으로 제거했다 — 이 섹션은 test_game_server(CI 환경에는
+# 기동되지 않음) 대신 응답을 일부러 지연시키는 자체 HttpListener로 그 창을 실제로 관측해 회귀를 막는다.
+Section "13D. 즉시실행 PENDING 노출 레이스 컨디션 회귀 (지연 응답)"
+
+$DELAY_PORT = 39177
+$DELAY_MS   = 3000
+
+$delayJob = Start-Job -ScriptBlock {
+    param($port, $delayMs)
+    try { Add-Type -AssemblyName System.Net.HttpListener -ErrorAction SilentlyContinue } catch {}
+    $listener = New-Object System.Net.HttpListener
+    $listener.Prefixes.Add("http://127.0.0.1:$port/")
+    $listener.Start()
+    Write-Output "READY"
+    try {
+        while ($true) {
+            # GetContext()(블로킹 호출)는 요청이 없는 동안 Stop-Job의 정지 요청을 받을 틈을 주지 않아
+            # Remove-Job -Force로 강제 종료될 때까지 수십~백수십 초가 걸린다 — GetContextAsync()를
+            # 짧은 간격(200ms)으로 폴링해 매 반복 사이에 정지 요청이 끼어들 수 있는 지점을 만든다.
+            $task = $listener.GetContextAsync()
+            while (-not $task.Wait(200)) { }
+            $context = $task.Result
+            Write-Output "CALL_RECEIVED"
+            Start-Sleep -Milliseconds $delayMs
+            $buffer = [System.Text.Encoding]::UTF8.GetBytes('{"result":0,"data":{}}')
+            $context.Response.ContentType = "application/json"
+            $context.Response.ContentLength64 = $buffer.Length
+            $context.Response.OutputStream.Write($buffer, 0, $buffer.Length)
+            $context.Response.OutputStream.Close()
+        }
+    } finally {
+        $listener.Stop()
+        $listener.Close()
+    }
+} -ArgumentList $DELAY_PORT, $DELAY_MS
+
+try {
+    # 고정 시간 대기 대신 job이 실제로 $listener.Start()에 성공해 "READY"를 출력할 때까지 폴링한다 —
+    # 고정 sleep이 리스너 기동보다 짧으면(느린 CI 러너 등) 첫 호출이 아직 열리지 않은 포트로 나가 즉시
+    # 연결 거부로 실패하는 레이스가 있었다(2026-12-31 CI, Redis=true 매트릭스에서 Flow M #1 재현).
+    $delayReady = $false
+    $waitDeadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $waitDeadline) {
+        if ((Receive-Job -Job $delayJob -Keep) -contains "READY") {
+            $delayReady = $true
+            break
+        }
+        if ($delayJob.State -ne "Running" -and $delayJob.State -ne "NotStarted") {
+            break  # job이 Start() 단계에서 죽은 채 먼저 끝남 - 아래에서 오류 내용과 함께 실패 처리
+        }
+        Start-Sleep -Milliseconds 100
+    }
+
+    if (-not $delayReady) {
+        $jobDetail = (Receive-Job -Job $delayJob -Keep -ErrorAction SilentlyContinue 2>&1 | Out-String)
+        Write-Host "  [FAIL] 지연 응답 서버 준비 실패 - READY 미수신(30초 초과 또는 job 조기 종료), job state=$($delayJob.State)" -ForegroundColor Red
+        Write-Host "    job 출력/오류: $jobDetail" -ForegroundColor Red
+        $script:FAIL++
+    }
+
+    function Get-DelayCallCount {
+        return (Receive-Job -Job $delayJob -Keep | Where-Object { $_ -eq "CALL_RECEIVED" }).Count
+    }
+
+    $dp = Check "지연응답 테스트 프로젝트 생성" (Req POST /projects @{ company_id=2; project_code="DELAYRACE_$TS"; project_name="DelayRaceProject"; api_base_url="http://127.0.0.1:$DELAY_PORT" } $TOKEN)
+    $DELAY_PID = $dp.data.project_id
+    Check "역할 부여 - dev@delayrace" (Req POST /user-roles @{ user_id=2; project_id=$DELAY_PID; role_code=20 } $TOKEN)
+    Check "역할 부여 - apv@delayrace" (Req POST /user-roles @{ user_id=3; project_id=$DELAY_PID; role_code=30 } $TOKEN)
+    Check "역할 부여 - op@delayrace"  (Req POST /user-roles @{ user_id=4; project_id=$DELAY_PID; role_code=40 } $TOKEN)
+
+    $dia = Check "지연응답 즉시실행 API 생성" (Req POST /apis @{ project_id=$DELAY_PID; api_code="DELAY_IMMED_$TS"; api_name="DelayImmedAPI"; endpoint="/get-user"; is_required_approval=0 } $TOKEN)
+    $DAID_IMMED = $dia.data.api_id
+    Check "지연응답 즉시실행 API stage40" (Req PATCH /apis/$DAID_IMMED @{ api_stage=40 } $TOKEN)
+
+    $dpa = Check "지연응답 승인필요 API 생성" (Req POST /apis @{ project_id=$DELAY_PID; api_code="DELAY_APPR_$TS"; api_name="DelayApprAPI"; endpoint="/get-user"; is_required_approval=1 } $TOKEN)
+    $DAID_APPR = $dpa.data.api_id
+    Check "지연응답 승인필요 API stage40" (Req PATCH /apis/$DAID_APPR @{ api_stage=40 } $TOKEN)
+
+    Add-Type -AssemblyName System.Net.Http
+    $httpClient = New-Object System.Net.Http.HttpClient
+    $httpClient.Timeout = [TimeSpan]::FromSeconds(30)
+
+    # -------------------------------------------------------
+    # Flow M: 즉시실행 — 외부 응답 대기 중에는 승인 대기 목록에 노출되지 않고, 승인/반려/취소가 전부 31009,
+    # 외부 호출은 정확히 1회만 발생한다
+    # -------------------------------------------------------
+    for ($n = 1; $n -le 3; $n++) {
+        $callsBefore = Get-DelayCallCount
+
+        $reqBody = @{ request_json = @{ user_id = 1 } } | ConvertTo-Json -Depth 10
+        $content = New-Object System.Net.Http.StringContent($reqBody, [System.Text.Encoding]::UTF8, "application/json")
+        $httpReq = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Post, "$BASE/apis/$DAID_IMMED/execute")
+        $httpReq.Headers.Authorization = New-Object System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", $TOKEN_OP)
+        $httpReq.Content = $content
+        $execTask = $httpClient.SendAsync($httpReq)
+
+        Start-Sleep -Milliseconds 1000  # 3000ms 지연 중 1000ms 시점 = 확실히 대기 중
+
+        $pendingMidFlight = Req GET "/api-executions/pending?project_id=$DELAY_PID&page=1&page_size=20" $null $TOKEN
+        CheckEq "Flow M #$n - 대기 중 PENDING 목록 미노출" $pendingMidFlight.data.total_count 0
+
+        $listMidFlight = Req GET "/api-executions?project_id=$DELAY_PID&page=1&page_size=20&api_id=$DAID_IMMED" $null $TOKEN
+        $midRow = $listMidFlight.data.items | Sort-Object api_execution_id -Descending | Select-Object -First 1
+        CheckEq "Flow M #$n - 대기 중 status=20(승인 전 즉시실행)" $midRow.status 20
+
+        Check "Flow M #$n - 대기 중 승인 시도 차단" (Req POST "/api-executions/$($midRow.api_execution_id)/approve" $null $TOKEN) 31009
+        Check "Flow M #$n - 대기 중 반려 시도 차단" (Req POST "/api-executions/$($midRow.api_execution_id)/reject" @{ reject_reason="테스트" } $TOKEN) 31009
+        Check "Flow M #$n - 대기 중 취소 시도 차단" (Req POST "/api-executions/$($midRow.api_execution_id)/cancel" @{ reject_reason="테스트" } $TOKEN_OP) 31009
+
+        $execResponseMsg = $execTask.Result
+        $execBody = $execResponseMsg.Content.ReadAsStringAsync().Result | ConvertFrom-Json
+        CheckEq "Flow M #$n - 응답 result=0"        $execBody.result 0
+        CheckEq "Flow M #$n - 응답 최종 status=40"  $execBody.data.status 40
+
+        $callsAfter = Get-DelayCallCount
+        CheckEq "Flow M #$n - 외부 호출 정확히 1회" ($callsAfter - $callsBefore) 1
+    }
+
+    # -------------------------------------------------------
+    # Flow N: 승인필요 — OPERATOR 요청은 여전히 PENDING(10)으로 생성되고, 승인 시 외부 호출은 정확히 1회
+    # -------------------------------------------------------
+    for ($n = 1; $n -le 3; $n++) {
+        $callsBefore = Get-DelayCallCount
+
+        $created = Check "Flow N #$n - 승인필요 PENDING 생성" (Req POST /apis/$DAID_APPR/execute @{ request_json=@{ user_id=1 } } $TOKEN_OP)
+        CheckEq "Flow N #$n - 생성 직후 status=10(PENDING)" $created.data.status 10
+
+        $approved = Check "Flow N #$n - 승인" (Req POST "/api-executions/$($created.data.api_execution_id)/approve" $null $TOKEN)
+        CheckEq "Flow N #$n - 승인 후 status=40" $approved.data.status 40
+
+        $callsAfter = Get-DelayCallCount
+        CheckEq "Flow N #$n - 승인으로 인한 외부 호출 정확히 1회" ($callsAfter - $callsBefore) 1
+    }
+} finally {
+    Stop-Job -Job $delayJob -ErrorAction SilentlyContinue | Out-Null
+    Remove-Job -Job $delayJob -Force -ErrorAction SilentlyContinue | Out-Null
+}
+
+# ============================================================
 # 14. AUDIT LOG
 # ============================================================
 Section "14. AUDIT LOG"

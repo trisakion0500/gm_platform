@@ -463,6 +463,15 @@ BEGIN
 -- 수정 : 2026-12-28 trisakion - idempotency_key(UUID) 생성 후 저장 + 최종 SELECT에 반환 추가. 게임서버가
 --        X-GM-Idempotency-Key로 재전송(타임아웃 후 재시도 등)을 중복 처리하지 않도록 매 실행 생성 시점에
 --        한 번만 발급한다 — 클라이언트 응답에는 포함하지 않는다(서비스 레이어가 destructure로 제외)
+-- 수정 : 2026-12-31 trisakion - 즉시실행(v_is_immediate=1) 건을 10(PENDING) 대신 바로 20(승인됨 또는
+--        즉시실행 호출 중)으로 INSERT. 종전에는 즉시실행 건도 10으로 들어간 뒤 서비스 레이어가 외부 호출
+--        응답을 기다리는 동안 그 10 상태가 그대로 남아 있어, 그 사이 승인 대기 목록에 노출되고
+--        승인/반려/취소가 전부 통과해버렸다(승인 시 외부 API가 한 번 더 호출돼 멱등 키를 보지 않는
+--        게임서버에서는 중복 처리 위험, 반려/취소는 외부에서는 처리됐는데 이력만 반려/취소로 남고 결과
+--        저장은 31009로 실패하는 불일치가 생김). 처음부터 20으로 INSERT하면 approve/reject/cancel이 이미
+--        전부 "status=10일 때만" 조건이라 이 건들을 자동으로 제외해 SP 수정 없이 막힌다. approve_user_id/
+--        approved_at은 INSERT 컬럼 목록에 없어 그대로 NULL — 즉시실행인지 승인을 거친 20인지는
+--        approve_user_id IS NULL 여부로 구분한다.
 -- 내용 : API 실행 이력 생성
 --        api 존재·활성 검사 (31006, 30003)
 --        i_is_update=1인데 response_view_type != 3 또는 update_endpoint 없음 (30003)
@@ -473,6 +482,7 @@ BEGIN
 --        api_name/endpoint(is_update에 따라 endpoint 또는 update_endpoint)/is_update_execution 스냅샷 저장
 --        idempotency_key = UUID() 발급
 --        is_immediate: is_required_approval=0 또는 OPERATOR(40) 아닌 경우 1 (프로젝트 실제 권한 기준)
+--        is_immediate=1이면 status=20으로, 아니면 10(PENDING)으로 INSERT (approve_user_id/approved_at은 NULL 유지)
 -- 테이블 적용 순서 : api_execution
 -- --------------------------------- --
 
@@ -573,7 +583,7 @@ BEGIN
                 `request_user_id`, `status`, `request_json`, `requested_at`, `updated_at`
             ) VALUES (
                 i_api_id, v_api_name, v_target_endpoint, v_is_required_approval, i_is_update, v_idempotency_key,
-                i_request_user_id, 10, i_request_json, v_now, v_now
+                i_request_user_id, IF(v_is_immediate = 1, 20, 10), i_request_json, v_now, v_now
             );
 
         COMMIT;
@@ -3417,6 +3427,11 @@ BEGIN
 -- --------------------------------- --
 -- 명칭 : SP_RETRY_API_EXECUTION
 -- 작성 : 2026-12-28 trisakion
+-- 수정 : 2026-12-31 trisakion - UPDATE의 WHERE절에 is_result_unknown = 1도 추가(TOCTOU 재검증). 종전에는
+--        앞의 조회 단계에서만 is_result_unknown=1을 확인하고 UPDATE의 WHERE절에는 status=50만 있어,
+--        조회와 UPDATE 사이에 다른 요청(예: 같은 건을 겨냥한 동시 재시도, 또는 외부 응답이 뒤늦게 도착해
+--        SP_UPDATE_API_EXECUTION_RESULT가 is_result_unknown=0인 확실한 결과로 덮어쓰는 경우)이 끼어들면
+--        확실한 실패/성공 건까지 재전송 대상으로 잘못 되돌릴 수 있었다.
 -- 내용 : 결과를 모르는 실패(FAILED(50)+is_result_unknown=1)를 같은 idempotency_key로 다시 호출할 수 있도록
 --        status를 20(APPROVED)로 되돌린다 — 이미 승인된 내용을 한 글자도 바꾸지 않고(요청 본문을 받지 않음)
 --        그대로 재전송하는 것이므로 재승인을 요구하지 않는다(approve_user_id는 원래 값을 그대로 둔다).
@@ -3525,7 +3540,8 @@ BEGIN
                 `retried_at`    = v_now,
                 `updated_at`    = v_now
             WHERE `api_execution_id` = i_api_execution_id
-              AND `status` = 50;
+              AND `status` = 50
+              AND `is_result_unknown` = 1;
 
             IF ROW_COUNT() = 0 THEN
                 ROLLBACK;
@@ -3820,11 +3836,17 @@ BEGIN
 -- 수정 : 2026-12-28 trisakion - i_is_result_unknown 파라미터 추가, 그대로 컬럼에 저장. 결과를 모르는
 --        FAILED(다시 보내기 후보)와 확실한 FAILED/SUCCESS를 구분하는 값으로, 판단 자체는 서비스 레이어
 --        (callExternalApi)가 오류 종류로 수행하고 이 SP는 그 결과를 그대로 반영만 한다.
+-- 수정 : 2026-12-31 trisakion - SP_CREATE_API_EXECUTION을 고쳐 즉시실행 건이 이제 10을 거치지 않고
+--        바로 20으로 INSERT되므로(이 레포 기준 신규 건은 호출 시점에 항상 20), status IN (10,20) 가드의
+--        "10" 분기는 이 변경 이전에 이미 10으로 떠 있던 레거시 건이 뒤늦게 응답받는 경우를 위한 하위
+--        호환 경로로만 남는다 — 로직은 그대로 두되(배포 시점에 떠 있던 건을 깨뜨리지 않기 위해), 주석만
+--        현재 의미에 맞게 갱신.
 -- 내용 : HTTP 호출 결과를 api_execution 에 반영
 --        status → 40(SUCCESS) 또는 50(FAILED)
 --        is_result_unknown, executed_at = NOW() 반영
---        대상 status가 10(PENDING, 즉시실행) 또는 20(APPROVED, 승인 후 실행)이 아니면
---        (취소·반려 등으로 이미 종결) 갱신하지 않고 31009 반환
+--        대상 status가 20(APPROVED - 승인 후 실행 또는 즉시실행 호출 중)이 아니면(취소·반려 등으로 이미
+--        종결) 갱신하지 않고 31009 반환 — 10도 함께 허용하는 이유는 위 수정 이력 참고(현재 코드가 만드는
+--        신규 건은 10 상태로 이 SP까지 도달하지 않는다)
 -- 테이블 적용 순서 : api_execution
 -- --------------------------------- --
 

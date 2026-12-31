@@ -9,6 +9,11 @@ BEGIN
 -- --------------------------------- --
 -- 명칭 : SP_RETRY_API_EXECUTION
 -- 작성 : 2026-12-28 trisakion
+-- 수정 : 2026-12-31 trisakion - UPDATE의 WHERE절에 is_result_unknown = 1도 추가(TOCTOU 재검증). 종전에는
+--        앞의 조회 단계에서만 is_result_unknown=1을 확인하고 UPDATE의 WHERE절에는 status=50만 있어,
+--        조회와 UPDATE 사이에 다른 요청(예: 같은 건을 겨냥한 동시 재시도, 또는 외부 응답이 뒤늦게 도착해
+--        SP_UPDATE_API_EXECUTION_RESULT가 is_result_unknown=0인 확실한 결과로 덮어쓰는 경우)이 끼어들면
+--        확실한 실패/성공 건까지 재전송 대상으로 잘못 되돌릴 수 있었다.
 -- 내용 : 결과를 모르는 실패(FAILED(50)+is_result_unknown=1)를 같은 idempotency_key로 다시 호출할 수 있도록
 --        status를 20(APPROVED)로 되돌린다 — 이미 승인된 내용을 한 글자도 바꾸지 않고(요청 본문을 받지 않음)
 --        그대로 재전송하는 것이므로 재승인을 요구하지 않는다(approve_user_id는 원래 값을 그대로 둔다).
@@ -117,7 +122,8 @@ BEGIN
                 `retried_at`    = v_now,
                 `updated_at`    = v_now
             WHERE `api_execution_id` = i_api_execution_id
-              AND `status` = 50;
+              AND `status` = 50
+              AND `is_result_unknown` = 1;
 
             IF ROW_COUNT() = 0 THEN
                 ROLLBACK;

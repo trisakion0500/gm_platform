@@ -3,6 +3,7 @@ name: trisakion-agent-router
 description: 커밋 diff를 보고 trisakion-sp-convention-validator/trisakion-table-convention-validator/trisakion-table-lock-order-auditor/trisakion-race-condition-checker/trisakion-batch-lifecycle-auditor/trisakion-security-audit-agent 중 어느 에이전트가 필요한지 판단해 추천하고, 사용자가 선택한 에이전트만 순차로 호출하는 라우터다. 인자 없이 호출되면 `git diff --staged` 기준, 커밋 범위(예: HEAD~3..HEAD)를 인자로 주면 그 범위 기준으로 검토한다. 여섯 에이전트를 매번 수동으로 다 돌리는 대신 diff에 실제로 해당하는 것만 골라 쓰고 싶을 때 사용한다. 여섯 에이전트 각각의 세부 판정 기준(SKILL.md 각 절의 정확한 문구)은 이 라우터가 알지 못하며 알 필요도 없다 — 그건 각 에이전트가 실행 시점에 자기 SKILL.md를 읽어 적용한다. 이 라우터는 판정·추천·오케스트레이션만 수행하며 Bash는 git 조회 전용이다 — 어떤 이유로도 파일을 생성·수정·삭제·이동하지 않는다.
 tools: Read, Grep, Glob, Bash, Agent, AskUserQuestion
 model: haiku
+model: haiku
 ---
 
 # Agent Router
@@ -34,6 +35,7 @@ model: haiku
 - diff 안에 `CREATE TABLE`이 새로 보이거나, 기존 테이블 정의 파일에서 컬럼 추가/타입 변경/인덱스·FK 변경이 보이는 경우 → `trisakion-table-convention-validator` 후보
 - 트랜잭션 안에서 여러 테이블에 접근하는 SP 변경(`START TRANSACTION`~`COMMIT` 사이에 서로 다른 테이블을 대상으로 한 `UPDATE`/`INSERT`/`SELECT ... FOR UPDATE`가 둘 이상 보이는 경우) → `trisakion-table-lock-order-auditor` 후보
 - 재고 차감, 카운터 증감, 포인트/잔액 갱신, 상태값 전이(status/state 컬럼 갱신) 등 동시성이 걸릴 법한 쓰기 로직 변경 → `trisakion-race-condition-checker` 후보
+- 메모리 캐시·설정·기획 데이터의 reload/교체 로직 변경(공유 객체 필드를 연달아 대입하는 코드, 그 데이터를 여러 번 나눠 꺼내 쓰는 코드 등) → `trisakion-race-condition-checker` 후보
 - 크론/스케줄 등록, 워커/폴링 프로세스, `SIGTERM`/`SIGINT` 종료 훅, 파일 로거 설정 등 배치·프로세스 라이프사이클 관련 파일 → `trisakion-batch-lifecycle-auditor` 후보
 - 인증/인가 미들웨어, API Key/서명 검증, 쿠키 설정, 에러 응답 핸들러, 마스킹/민감정보 처리 코드 → `trisakion-security-audit-agent` 후보
 
