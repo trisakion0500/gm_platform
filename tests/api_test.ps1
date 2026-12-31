@@ -1268,6 +1268,7 @@ $delayJob = Start-Job -ScriptBlock {
     $listener = New-Object System.Net.HttpListener
     $listener.Prefixes.Add("http://127.0.0.1:$port/")
     $listener.Start()
+    Write-Output "READY"
     try {
         while ($true) {
             # GetContext()(블로킹 호출)는 요청이 없는 동안 Stop-Job의 정지 요청을 받을 틈을 주지 않아
@@ -1291,7 +1292,28 @@ $delayJob = Start-Job -ScriptBlock {
 } -ArgumentList $DELAY_PORT, $DELAY_MS
 
 try {
-    Start-Sleep -Milliseconds 500  # 리스너 기동 대기
+    # 고정 시간 대기 대신 job이 실제로 $listener.Start()에 성공해 "READY"를 출력할 때까지 폴링한다 —
+    # 고정 sleep이 리스너 기동보다 짧으면(느린 CI 러너 등) 첫 호출이 아직 열리지 않은 포트로 나가 즉시
+    # 연결 거부로 실패하는 레이스가 있었다(2026-12-31 CI, Redis=true 매트릭스에서 Flow M #1 재현).
+    $delayReady = $false
+    $waitDeadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $waitDeadline) {
+        if ((Receive-Job -Job $delayJob -Keep) -contains "READY") {
+            $delayReady = $true
+            break
+        }
+        if ($delayJob.State -ne "Running" -and $delayJob.State -ne "NotStarted") {
+            break  # job이 Start() 단계에서 죽은 채 먼저 끝남 - 아래에서 오류 내용과 함께 실패 처리
+        }
+        Start-Sleep -Milliseconds 100
+    }
+
+    if (-not $delayReady) {
+        $jobDetail = (Receive-Job -Job $delayJob -Keep -ErrorAction SilentlyContinue 2>&1 | Out-String)
+        Write-Host "  [FAIL] 지연 응답 서버 준비 실패 - READY 미수신(30초 초과 또는 job 조기 종료), job state=$($delayJob.State)" -ForegroundColor Red
+        Write-Host "    job 출력/오류: $jobDetail" -ForegroundColor Red
+        $script:FAIL++
+    }
 
     function Get-DelayCallCount {
         return (Receive-Job -Job $delayJob -Keep | Where-Object { $_ -eq "CALL_RECEIVED" }).Count
