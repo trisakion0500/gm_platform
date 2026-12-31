@@ -299,7 +299,7 @@ const options: swaggerJsdoc.Options = {
             request_user_id:  { type: 'integer', example: 4 },
             request_user_name: { type: 'string', example: 'operator1' },
             approve_user_name: { type: 'string', nullable: true, example: null },
-            status:           { type: 'integer', description: '10=PENDING, 20=APPROVED, 30=REJECTED, 40=SUCCESS, 50=FAILED, 60=CANCELED', example: 10 },
+            status:           { type: 'integer', description: '10=PENDING, 20=APPROVED(approve_user_name이 null이면 즉시실행 호출 중), 30=REJECTED, 40=SUCCESS, 50=FAILED, 60=CANCELED', example: 10 },
             reject_reason:    { type: 'string',  nullable: true, example: null },
             error_message:    { type: 'string',  nullable: true, example: null },
             requested_at:     { type: 'string',  format: 'date-time', example: '2025-01-01 12:00:00' },

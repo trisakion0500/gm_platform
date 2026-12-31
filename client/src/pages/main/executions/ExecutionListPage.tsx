@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Checkbox, Empty, Form, Input, Modal, Select, Space } from 'antd';
+import { Alert, Button, Checkbox, Empty, Form, Input, Modal, Select, Space, Tag } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useNavigate } from 'react-router-dom';
 import DataTable from '../../../components/common/DataTable';
 import PageHeader from '../../../components/common/PageHeader';
 import PageSizeSelect from '../../../components/common/PageSizeSelect';
-import StatusBadge from '../../../components/common/StatusBadge';
-import { EXECUTION_STATUS_MAP } from '../../../constants/apiMeta';
+import { EXECUTION_STATUS_MAP, getExecutionStatusMeta } from '../../../constants/apiMeta';
 import * as apiApi from '../../../api/api.api';
 import * as apiExecutionApi from '../../../api/apiExecution.api';
 import { useAuthStore } from '../../../stores/authStore';
@@ -61,7 +60,14 @@ function ExecutionListPage() {
     { title: '실행ID', dataIndex: 'api_execution_id' },
     { title: 'API명', dataIndex: 'api_name' },
     { title: '요청자', dataIndex: 'request_user_name' },
-    { title: '상태', dataIndex: 'status', render: (status: number) => <StatusBadge status={status} map={EXECUTION_STATUS_MAP} /> },
+    {
+      title: '상태',
+      dataIndex: 'status',
+      render: (status: number, record: ApiExecutionRow) => {
+        const meta = getExecutionStatusMeta(status, record.approve_user_name);
+        return <Tag color={meta.color}>{meta.label}</Tag>;
+      },
+    },
     { title: '요청일시', dataIndex: 'requested_at' },
     { title: '승인일시', dataIndex: 'approved_at', render: (value: string | null) => value ?? '-' },
     { title: '실행일시', dataIndex: 'executed_at', render: (value: string | null) => value ?? '-' },

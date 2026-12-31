@@ -297,6 +297,8 @@ API 승인 및 실행 이력
 | 50  | FAILED   |
 | 60  | CANCELED |
 
+APPROVED(20)는 `approve_user_id`가 NULL이면 즉시실행(승인 없이 바로 외부 호출 대기 중), 값이 있으면 승인을 거쳐 외부 호출 대기 중임을 뜻한다 — 즉시실행 건은 PENDING(10)을 거치지 않고 생성 시점에 바로 20으로 INSERT된다(SP_CREATE_API_EXECUTION).
+
 ### 상태 전이
 
 #### 승인 불필요 API

@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Popconfirm, Spin } from 'antd';
+import { Alert, Button, Card, Descriptions, Popconfirm, Spin, Tag } from 'antd';
 import { useNavigate, useParams } from 'react-router-dom';
 import PageHeader from '../../../components/common/PageHeader';
-import StatusBadge from '../../../components/common/StatusBadge';
-import { EXECUTION_STATUS_MAP } from '../../../constants/apiMeta';
+import { getExecutionStatusMeta } from '../../../constants/apiMeta';
 import * as apiExecutionApi from '../../../api/apiExecution.api';
 import { getErrorMessage } from '../../../utils/error';
 import type { ApiExecutionRow } from '../../../types';
@@ -105,7 +104,10 @@ function ExecutionDetailPage() {
         <Descriptions.Item label="API명">{execution.api_name}</Descriptions.Item>
         <Descriptions.Item label="엔드포인트">{execution.endpoint}</Descriptions.Item>
         <Descriptions.Item label="상태">
-          <StatusBadge status={execution.status} map={EXECUTION_STATUS_MAP} />
+          {(() => {
+            const meta = getExecutionStatusMeta(execution.status, execution.approve_user_name);
+            return <Tag color={meta.color}>{meta.label}</Tag>;
+          })()}
         </Descriptions.Item>
         <Descriptions.Item label="요청자">{execution.request_user_name}</Descriptions.Item>
         <Descriptions.Item label="승인자">{execution.approve_user_name ?? '-'}</Descriptions.Item>

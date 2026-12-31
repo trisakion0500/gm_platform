@@ -6,16 +6,20 @@
 --        요청 데이터는 JSON 문자열로 저장
 --        응답 데이터는 원문 그대로 저장
 --        감사 로그(log_audit)는 별도 테이블에서 관리
---        상태 (10:PENDING, 20:APPROVED, 30:REJECTED, 40:SUCCESS, 50:FAILED, 60:CANCELED)
---        상태전이 승인 A [즉시실행 가능] (10:SUPER_ADMIN, 20:DEVELOPER, 30:APPROVER)
---          is_required_approval=0 또는 1 모두: 10 -> (40, 50, 60)
---        상태전이 승인 B (40:OPERATOR)
---          is_required_approval=0: 10 -> (40, 50, 60)
---          is_required_approval=1: OPERATOR는 10(PENDING) 생성만 가능
---            승인: SUPER_ADMIN/DEVELOPER/APPROVER 가 10 -> (20, 30) 처리
---            승인 이후: 20 -> (40, 50)
---        반려 시 reject_reason 필수
---        60:CANCELED 은 요청자만, 10(PENDING) 상태에서만 가능 (승인 이후 20에서는 취소 불가)
+--        상태 (10:PENDING, 20:승인됨 또는 즉시실행으로 호출 중, 30:REJECTED, 40:SUCCESS, 50:FAILED, 60:CANCELED)
+--          20은 두 가지 경우를 모두 뜻한다 — approve_user_id가 NULL이면 "즉시실행으로 외부 호출을 기다리는 중",
+--          값이 있으면 "승인을 거쳐 외부 호출을 기다리는 중"이다.
+--        상태전이 A: 즉시실행(is_required_approval=0 이거나 호출자 역할이 OPERATOR가 아님) — SP_CREATE_API_EXECUTION이
+--          승인 없이 바로 20으로 INSERT(approve_user_id/approved_at은 NULL 유지)한 뒤 외부 호출 → 20 -> (40, 50).
+--          10(PENDING)을 아예 거치지 않으므로 승인/반려/취소(전부 10에서만 가능)는 자동으로 적용 대상이 아니다 —
+--          즉시실행 건은 취소도 할 수 없다(요청 즉시 외부 호출이 시작되기 때문).
+--        상태전이 B: 승인필요(is_required_approval=1, OPERATOR 요청만 해당) — 10(PENDING)으로 INSERT
+--          승인: SUPER_ADMIN/DEVELOPER/APPROVER 가 10 -> 20(APPROVED, approve_user_id 기록) → 20 -> (40, 50)
+--          반려: SUPER_ADMIN/DEVELOPER/APPROVER 가 10 -> 30 (reject_reason 필수)
+--          취소: 요청자 본인만, 10(PENDING) 상태에서만 가능 (승인 이후 20에서는 취소 불가)
+--        한계: 20(승인됨 또는 즉시실행 호출 중) 상태로 외부 호출을 기다리는 동안 서버가 죽으면 그 건은 20에
+--          영구히 남는다 — 다시 보내기(아래) 대상은 50(FAILED)뿐이라 자동 복구되지 않으므로, 외부 서버가 실제로
+--          처리했는지 사람이 직접 확인해야 한다(docs/11_API_SPEC_Part3.md 참고).
 --        결과를 모르는 실패(FAILED+is_result_unknown=1) 다시 보내기: 50 -> 20 (SP_RETRY_API_EXECUTION, 재승인 없이
 --          같은 idempotency_key로 재호출 - 상세는 docs/11_API_SPEC_Part3.md 참고)
 -- ------------------------------------------------------------------------------------------------------------ --
@@ -31,7 +35,7 @@ CREATE TABLE `api_execution` (
   `idempotency_key`		CHAR(36)							DEFAULT NULL											COMMENT '외부 서버 중복 처리 방지용 멱등 키(UUID) - SP_CREATE_API_EXECUTION에서 생성, 컬럼 추가 전 생성된 승인대기 건은 SP_APPROVE_API_EXECUTION이 승인 시점에 채움. 클라이언트 응답에는 노출하지 않음',
   `request_user_id`			BIGINT		UNSIGNED	NOT NULL															COMMENT '요청 사용자 ID',
   `approve_user_id`			BIGINT		UNSIGNED				DEFAULT NULL											COMMENT '승인 사용자 ID',
-  `status`					TINYINT		UNSIGNED	NOT NULL	DEFAULT 10												COMMENT '상태 (10:PENDING, 20:APPROVED, 30:REJECTED, 40:SUCCESS, 50:FAILED, 60:CANCELED)',
+  `status`					TINYINT		UNSIGNED	NOT NULL	DEFAULT 10												COMMENT '상태 (10:PENDING, 20:승인됨 또는 즉시실행 호출 중, 30:REJECTED, 40:SUCCESS, 50:FAILED, 60:CANCELED)',
   `request_json`			LONGTEXT				NOT NULL															COMMENT '요청 원문(JSON 문자열)',
   `response_data`			LONGTEXT							DEFAULT NULL											COMMENT '응답 원문',
   `reject_reason`			VARCHAR(1000)						DEFAULT NULL											COMMENT '반려 사유',

@@ -26,6 +26,15 @@ BEGIN
 -- 수정 : 2026-12-28 trisakion - idempotency_key(UUID) 생성 후 저장 + 최종 SELECT에 반환 추가. 게임서버가
 --        X-GM-Idempotency-Key로 재전송(타임아웃 후 재시도 등)을 중복 처리하지 않도록 매 실행 생성 시점에
 --        한 번만 발급한다 — 클라이언트 응답에는 포함하지 않는다(서비스 레이어가 destructure로 제외)
+-- 수정 : 2026-12-31 trisakion - 즉시실행(v_is_immediate=1) 건을 10(PENDING) 대신 바로 20(승인됨 또는
+--        즉시실행 호출 중)으로 INSERT. 종전에는 즉시실행 건도 10으로 들어간 뒤 서비스 레이어가 외부 호출
+--        응답을 기다리는 동안 그 10 상태가 그대로 남아 있어, 그 사이 승인 대기 목록에 노출되고
+--        승인/반려/취소가 전부 통과해버렸다(승인 시 외부 API가 한 번 더 호출돼 멱등 키를 보지 않는
+--        게임서버에서는 중복 처리 위험, 반려/취소는 외부에서는 처리됐는데 이력만 반려/취소로 남고 결과
+--        저장은 31009로 실패하는 불일치가 생김). 처음부터 20으로 INSERT하면 approve/reject/cancel이 이미
+--        전부 "status=10일 때만" 조건이라 이 건들을 자동으로 제외해 SP 수정 없이 막힌다. approve_user_id/
+--        approved_at은 INSERT 컬럼 목록에 없어 그대로 NULL — 즉시실행인지 승인을 거친 20인지는
+--        approve_user_id IS NULL 여부로 구분한다.
 -- 내용 : API 실행 이력 생성
 --        api 존재·활성 검사 (31006, 30003)
 --        i_is_update=1인데 response_view_type != 3 또는 update_endpoint 없음 (30003)
@@ -36,6 +45,7 @@ BEGIN
 --        api_name/endpoint(is_update에 따라 endpoint 또는 update_endpoint)/is_update_execution 스냅샷 저장
 --        idempotency_key = UUID() 발급
 --        is_immediate: is_required_approval=0 또는 OPERATOR(40) 아닌 경우 1 (프로젝트 실제 권한 기준)
+--        is_immediate=1이면 status=20으로, 아니면 10(PENDING)으로 INSERT (approve_user_id/approved_at은 NULL 유지)
 -- 테이블 적용 순서 : api_execution
 -- --------------------------------- --
 
@@ -136,7 +146,7 @@ BEGIN
                 `request_user_id`, `status`, `request_json`, `requested_at`, `updated_at`
             ) VALUES (
                 i_api_id, v_api_name, v_target_endpoint, v_is_required_approval, i_is_update, v_idempotency_key,
-                i_request_user_id, 10, i_request_json, v_now, v_now
+                i_request_user_id, IF(v_is_immediate = 1, 20, 10), i_request_json, v_now, v_now
             );
 
         COMMIT;

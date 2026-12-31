@@ -256,5 +256,5 @@ erDiagram
 | user | status | 0:가입승인대기 / 1:가입승인 / 2:가입반려 / 3:사용중지 |
 | user_session | status | 1:사용 / 0:로그아웃 / 2:만료 |
 | api | api_stage | 20:개발 / 30:승인 / 40:운영 |
-| api_execution | status | 10:PENDING / 20:APPROVED / 30:REJECTED / 40:SUCCESS / 50:FAILED / 60:CANCELED |
+| api_execution | status | 10:PENDING / 20:APPROVED(approve_user_id NULL이면 즉시실행 호출 중) / 30:REJECTED / 40:SUCCESS / 50:FAILED / 60:CANCELED |
 | log_audit | action_type | 10:CREATE / 20:UPDATE / 30:STATUS_CHANGE |

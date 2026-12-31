@@ -11,7 +11,7 @@ const inputSchema = {
   page: z.number().int().positive().default(1).describe("페이지 번호 (1부터)"),
   page_size: z.union(PAGE_SIZES.map((n) => z.literal(n))).default(20).describe("페이지 크기 (20/30/50/100 중 하나)"),
   api_id: z.number().int().positive().optional().describe("특정 API로 필터링 (선택)"),
-  status: z.number().int().optional().describe("상태 필터: 10=PENDING, 20=APPROVED, 30=REJECTED, 40=SUCCESS, 50=FAILED, 60=CANCELED (선택)"),
+  status: z.number().int().optional().describe("상태 필터: 10=PENDING, 20=APPROVED(승인됨 또는 즉시실행 호출 중), 30=REJECTED, 40=SUCCESS, 50=FAILED, 60=CANCELED (선택)"),
   required_approval_only: z.boolean().optional().describe("true면 승인이 필요했던 실행 건만 필터링 (선택)"),
 };
 

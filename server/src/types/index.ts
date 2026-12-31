@@ -478,7 +478,7 @@ export interface APIExecutionRow {
   request_user_name: string;
   /** 승인/반려자 이름 (없으면 null) */
   approve_user_name: string | null;
-  /** 상태 (10:PENDING, 20:APPROVED, 30:REJECTED, 40:SUCCESS, 50:FAILED, 60:CANCELED) */
+  /** 상태 (10:PENDING, 20:APPROVED - approve_user_name이 null이면 즉시실행 호출 중, 30:REJECTED, 40:SUCCESS, 50:FAILED, 60:CANCELED) */
   status: number;
   /** 요청 파라미터 JSON (상세 조회 시만 포함) */
   request_json?: string;

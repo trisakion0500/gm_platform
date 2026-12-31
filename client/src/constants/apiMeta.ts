@@ -62,3 +62,11 @@ export const EXECUTION_STATUS_MAP: Record<number, { label: string; color: string
   50: { label: 'FAILED', color: 'red' },
   60: { label: 'CANCELED', color: 'default' },
 };
+
+// status=20(APPROVED)은 승인을 거쳤는지(approve_user_name 있음) 즉시실행으로 바로 호출 중인지(없음)를 모두 포함한다 —
+// 화면에서는 혼동을 막기 위해 후자를 "실행 중"으로 구분해 표시한다.
+export function getExecutionStatusMeta(status: number, approveUserName?: string | null): { label: string; color: string } {
+  if (status === 20 && !approveUserName)
+    return { label: '실행 중', color: 'processing' };
+  return EXECUTION_STATUS_MAP[status] ?? { label: String(status), color: 'default' };
+}
