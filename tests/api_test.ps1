@@ -1268,15 +1268,25 @@ $delayJob = Start-Job -ScriptBlock {
     $listener = New-Object System.Net.HttpListener
     $listener.Prefixes.Add("http://127.0.0.1:$port/")
     $listener.Start()
-    while ($true) {
-        $context = $listener.GetContext()
-        Write-Output "CALL_RECEIVED"
-        Start-Sleep -Milliseconds $delayMs
-        $buffer = [System.Text.Encoding]::UTF8.GetBytes('{"result":0,"data":{}}')
-        $context.Response.ContentType = "application/json"
-        $context.Response.ContentLength64 = $buffer.Length
-        $context.Response.OutputStream.Write($buffer, 0, $buffer.Length)
-        $context.Response.OutputStream.Close()
+    try {
+        while ($true) {
+            # GetContext()(블로킹 호출)는 요청이 없는 동안 Stop-Job의 정지 요청을 받을 틈을 주지 않아
+            # Remove-Job -Force로 강제 종료될 때까지 수십~백수십 초가 걸린다 — GetContextAsync()를
+            # 짧은 간격(200ms)으로 폴링해 매 반복 사이에 정지 요청이 끼어들 수 있는 지점을 만든다.
+            $task = $listener.GetContextAsync()
+            while (-not $task.Wait(200)) { }
+            $context = $task.Result
+            Write-Output "CALL_RECEIVED"
+            Start-Sleep -Milliseconds $delayMs
+            $buffer = [System.Text.Encoding]::UTF8.GetBytes('{"result":0,"data":{}}')
+            $context.Response.ContentType = "application/json"
+            $context.Response.ContentLength64 = $buffer.Length
+            $context.Response.OutputStream.Write($buffer, 0, $buffer.Length)
+            $context.Response.OutputStream.Close()
+        }
+    } finally {
+        $listener.Stop()
+        $listener.Close()
     }
 } -ArgumentList $DELAY_PORT, $DELAY_MS
 

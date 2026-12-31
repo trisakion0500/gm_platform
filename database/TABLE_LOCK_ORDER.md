@@ -83,8 +83,7 @@ company
 이 DB(`gm_platform`)는 읽기 DB가 하나뿐이라 읽기 위치(마스터/슬레이브) 규칙은 적용 대상이 아니다. 격리 수준은
 `SELECT @@global.transaction_isolation, @@session.transaction_isolation`으로 확인한 실제 값이 global/session
 모두 `REPEATABLE-READ`(MySQL InnoDB 기본값)이며, `server/src/config/db.ts`의 pool 생성 옵션이나 그 외 코드/설정
-어디에도 이를 바꾸는 곳이 없다 — 즉 기본값을 그대로 쓴다. 본문의 개수 한도용 갭락(5장)은 이 격리 수준을 전제로
-한다.
+어디에도 이를 바꾸는 곳이 없다 — 즉 기본값을 그대로 쓴다.
 
 ## 예외 — advisory lock
 
