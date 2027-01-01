@@ -8,7 +8,7 @@ import { reindexIfChanged } from "./index/reindex";
 import { apiReindexIfChanged } from "./index/apiReindex";
 import { logAuditReindexIfChanged } from "./index/logAuditReindex";
 import { markReady } from "./readiness";
-import logger from "./utils/logger";
+import logger, { exitAfterFlush } from "./utils/logger";
 
 const app = express();
 
@@ -23,7 +23,13 @@ if (!env.apiKey) {
 
 // "신뢰된 내부망 전용" 설계 전제(§ CLAUDE.md)를 코드 레벨에서 강제 — env.host 기본값(127.0.0.1)이 없으면
 // 모든 인터페이스에 바인딩되어 RAG_API_KEY 하나만으로 외부 네트워크 노출을 막던 상태였다.
-app.listen(env.port, env.host, () => {
+// Express 5부터는 listen 실패(EADDRINUSE 등)가 예외를 던지지 않고 콜백의 err 인자로만 전달된다 —
+// err를 받지 않으면 바인딩 실패 후에도 "running" 로그가 찍히고 프로세스가 죽지 않은 채 남는다.
+app.listen(env.port, env.host, (err?: Error) => {
+  if (err) {
+    logger.error(`rag_server failed to start on ${env.host}:${env.port}:`, err);
+    return exitAfterFlush(1);
+  }
   logger.info(`rag_server running on ${env.host}:${env.port}`);
 });
 

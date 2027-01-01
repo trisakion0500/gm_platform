@@ -21,6 +21,14 @@ app.use(helmet({ contentSecurityPolicy: env.swaggerEnabled ? false : undefined }
 app.use(cors({ origin: env.cors.allowedOrigins }));
 // 기본 제한(100kb)은 EDITABLE_GRID 저장/실행처럼 그리드 전체 행 배열을 담는 요청에 부족해 413로 실패함
 app.use(express.json({ limit: "5mb" }));
+// Express 5부터는 본문을 파싱하지 않은 요청(Content-Type이 application/json이 아니거나 본문이 빈 경우)의
+// req.body가 {}가 아니라 undefined다 — 컨트롤러마다 const { ... } = req.body 구조분해를 쓰므로,
+// 여기서 한 번만 채워 TypeError(500)로 새지 않고 필수값 누락(400)으로 정상 처리되게 한다.
+app.use((req, _res, next) => {
+  if (req.body === undefined)
+    req.body = {};
+  next();
+});
 app.use(requestLogger);
 if (env.swaggerEnabled) {
   // SWAGGER_ENABLED=true 일 때만 모듈 로드 → false 시 메모리에 올라오지 않음
@@ -79,7 +87,13 @@ async function start() {
     stopLogAuditIndexSync = startLogAuditIndexSyncJob();
   }
 
-  const server = app.listen(env.port, () => {
+  // Express 5부터는 listen 실패(EADDRINUSE 등)가 예외를 던지지 않고 콜백의 err 인자로만 전달된다 —
+  // err를 받지 않으면 바인딩 실패 후에도 "Server running"이 찍히고 프로세스가 죽지 않은 채 남는다.
+  const server = app.listen(env.port, (err?: Error) => {
+    if (err) {
+      logger.error(`Server failed to start on port ${env.port}:`, err);
+      return exitAfterFlush(1);
+    }
     logger.info(`Server running on port ${env.port}`);
   });
 

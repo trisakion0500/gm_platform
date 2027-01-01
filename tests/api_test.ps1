@@ -84,6 +84,25 @@ function CheckEq($label, $actual, $expected) {
   }
 }
 
+# Content-Type: application/json 헤더 없이, 본문도 없이 보낸다 — Req()는 이 헤더를 항상 붙이므로
+# Express 5에서 req.body가 {}가 아니라 undefined가 되는 경로(2번 섹션의 Express 5 회귀 테스트 전용)는
+# 이 헤더가 없을 때만 재현된다(헤더가 있으면 파싱 대상이라 본문이 비어도 {}로 채워짐).
+function ReqNoBody($method, $path) {
+  try {
+    return Invoke-RestMethod -Method $method -Uri "$BASE$path" -ErrorAction Stop -TimeoutSec $RequestTimeoutSec
+  } catch {
+    $msg = $_.ErrorDetails.Message
+    if ($msg) {
+      try { return $msg | ConvertFrom-Json } catch {}
+      return [PSCustomObject]@{ result = -1; message = $_.Exception.Message }
+    }
+    Write-Host ""
+    Write-Host "[FATAL] 서버 응답 없음 — 요청 실패: $method $path ($($_.Exception.Message))" -ForegroundColor Red
+    Write-Host "  서버 프로세스가 중단되었거나 타임아웃된 것으로 보여 테스트를 즉시 종료합니다." -ForegroundColor Red
+    exit 1
+  }
+}
+
 function Section($title) {
   Write-Host ""
   Write-Host "================================================================" -ForegroundColor Cyan
@@ -131,6 +150,12 @@ $TOKEN = $re.data.access_token
 Check "Refresh 실패 - 잘못된 토큰 #1" (Req POST /auth/refresh @{ refresh_token="bad-1" }) 10008
 Check "Refresh 실패 - 잘못된 토큰 #2" (Req POST /auth/refresh @{ refresh_token="bad-2" }) 10008
 Check "Refresh 실패 - 잘못된 토큰 #3" (Req POST /auth/refresh @{ refresh_token="bad-3" }) 10008
+
+# Express 5 업그레이드 회귀 테스트 — JSON Content-Type·본문 둘 다 없는 POST는 req.body가 undefined라
+# TypeError(500)로 새지 않고 필수값 누락(30001)으로 처리되어야 한다(app.ts의 body undefined→{} 미들웨어)
+Check "본문 없는 Refresh - req.body undefined 방어(Express 5) #1" (ReqNoBody POST /auth/refresh) 30001
+Check "본문 없는 Refresh - req.body undefined 방어(Express 5) #2" (ReqNoBody POST /auth/refresh) 30001
+Check "본문 없는 Refresh - req.body undefined 방어(Express 5) #3" (ReqNoBody POST /auth/refresh) 30001
 
 # ============================================================
 # 3. COMPANY
