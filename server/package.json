@@ -29,7 +29,7 @@
     "mysql2": "3.27.0",
     "node-cron": "^4.6.2",
     "swagger-jsdoc": "6.3.0",
-    "swagger-ui-express": "4.6.3",
+    "swagger-ui-express": "5.0.1",
     "uuid": "14.0.3"
   },
   "devDependencies": {
